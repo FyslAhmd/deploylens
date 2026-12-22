@@ -1,0 +1,32 @@
+# DeployLens
+
+## Release goal
+
+DeployLens `0.1.0` will let developers run one command on an Ubuntu server to see which deployment checks passed, what failed, and what to check next. It will compare the Nginx routes it can read with TCP listeners, upstream reachability, and PM2 app processes it can verify. The report will include the evidence behind each finding and identify any checks it had to skip.
+
+## Planned commands
+
+```bash
+deploylens scan
+deploylens scan port 5000
+deploylens scan --json
+```
+
+`scan` will discover and check the supported services on the local host. `scan port 5000` will run the same checks and verify the developer's expectation that the app listens on TCP port 5000. Terminal and JSON reports will come from the same findings. The scanner will inspect the server without changing service configuration.
+
+## Day 1 setup
+
+- **Git workspace:** This directory is the project repository. The SSH remote is `git@github.com:FyslAhmd/deploylens.git`.
+- **Development machine:** Verified Node.js `24.20.0`, npm `11.19.0`, and Git `2.55.0` on the Mac.
+- **Ubuntu target:** Ubuntu 22.04 and newer. Use an isolated Ubuntu 22.04 lab as the minimum-version baseline and repeat release checks on Ubuntu 24.04. Record the versions actually tested before publishing. The CLI runtime targets maintained Node.js 22 and 24 releases.
+- **Lab plan:** Use a VM or spare VPS you control. Set up Nginx and a small Node app managed by PM2 in Week 2. Run the scanner as the normal user who runs the PM2 app. Use `api.example.test` and a loopback-only app on port 5000 for examples.
+- **npm account:** Set up during release week. The CLI can be built and installed from a local tarball during development.
+
+## First release checks
+
+| Lab case | What the report should say |
+| --- | --- |
+| Nginx points to port 5000 and the app is listening there | The configured upstream is reachable and the expected port is available. |
+| Nginx points to unused port 3000 while the app is listening on 5000 | The configured upstream refused the connection. A scan expecting 5000 also reports the mismatch when the route is clear. |
+| Nginx points to port 5000 but the app has stopped | The upstream is unreachable even though the configured port matches the expected port. |
+| The scanner cannot read a config or verify process ownership | The report explains the missing evidence and still shows the observations it could collect. |
