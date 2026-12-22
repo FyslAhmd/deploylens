@@ -1,0 +1,33 @@
+{
+  "name": "deploylens-learning",
+  "version": "0.0.1",
+  "description": "Read-only deployment diagnostics for Ubuntu servers.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "deploylens": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.0.0 || ^24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/cli.js",
+    "test": "npm run build && node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FyslAhmd/deploylens.git"
+  },
+  "bugs": {
+    "url": "https://github.com/FyslAhmd/deploylens/issues"
+  },
+  "homepage": "https://github.com/FyslAhmd/deploylens#readme",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}
