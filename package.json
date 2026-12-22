@@ -1,5 +1,5 @@
 {
-  "name": "deploylens-learning",
+  "name": "deploylens",
   "version": "0.0.1",
   "description": "Read-only deployment diagnostics for Ubuntu servers.",
   "private": true,
