@@ -1,0 +1,27 @@
+[
+  {
+    "collector": "nginx",
+    "status": "ok",
+    "facts": [
+      {
+        "domain": "api.example.test",
+        "location": "/",
+        "upstream": { "address": "127.0.0.1", "port": 3000 },
+        "source": { "kind": "on-disk-config", "file": "sample-api.conf", "line": 6 }
+      }
+    ]
+  },
+  {
+    "collector": "listeners",
+    "status": "ok",
+    "facts": [{ "endpoint": { "address": "127.0.0.1", "port": 5000 } }]
+  },
+  {
+    "collector": "tcp",
+    "status": "ok",
+    "facts": [
+      { "target": { "address": "127.0.0.1", "port": 3000 }, "outcome": "refused" },
+      { "target": { "address": "127.0.0.1", "port": 5000 }, "outcome": "reachable" }
+    ]
+  }
+]
