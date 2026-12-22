@@ -1,10 +1,8 @@
 import { isIP } from "node:net";
 import { parseArgs } from "node:util";
+import type { ScanInput } from "./scan-model.js";
 
-export interface ScanOptions {
-  expectedPort?: number;
-  domain?: string;
-  healthPath?: string;
+export interface ScanOptions extends ScanInput {
   json: boolean;
 }
 

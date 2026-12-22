@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { parseCliArgs } from "./cli-args.js";
 import { runScan } from "./scan.js";
+import { exitCodes } from "./scan-report.js";
 
 const generalHelp = `DeployLens — local deployment diagnostics
 
@@ -51,5 +52,5 @@ try {
   }
 } catch (error) {
   console.error(`DeployLens: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 2;
+  process.exitCode = exitCodes.invalidUsage;
 }

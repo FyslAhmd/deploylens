@@ -1,0 +1,90 @@
+export interface ScanInput {
+  expectedPort?: number;
+  domain?: string;
+  healthPath?: string;
+}
+
+export interface TcpEndpoint {
+  address: string;
+  port: number;
+}
+
+export interface NginxRoute {
+  domain: string;
+  location: string;
+  upstream: TcpEndpoint;
+  source: {
+    kind: "on-disk-config";
+    file: string;
+    line: number;
+  };
+}
+
+export interface TcpListener {
+  endpoint: TcpEndpoint;
+  pid?: number;
+}
+
+export type Pm2ProcessObservation =
+  | { name: string; state: "observed"; pid: number }
+  | { name: string; state: "unverified"; reason: string };
+
+export interface TcpProbeResult {
+  target: TcpEndpoint;
+  outcome: "reachable" | "refused" | "timeout" | "unknown";
+  elapsedMs?: number;
+}
+
+export type HttpProbeResult = {
+  target: TcpEndpoint;
+  path: string;
+  elapsedMs?: number;
+} & (
+  | { outcome: "response"; statusCode: number }
+  | { outcome: "timeout" | "connection-error" | "unknown"; statusCode?: never }
+);
+
+interface CollectorFacts {
+  nginx: NginxRoute;
+  listeners: TcpListener;
+  pm2: Pm2ProcessObservation;
+  tcp: TcpProbeResult;
+  http: HttpProbeResult;
+}
+
+type CollectorName = keyof CollectorFacts;
+
+export type CollectorCoverage = { collector: CollectorName } & (
+  | { status: "ok" }
+  | { status: "partial" | "skipped"; reason: string }
+);
+
+// Facts and reasons contain selected observations suitable for use in a report.
+export type CollectorResult = {
+  [Name in CollectorName]: { collector: Name } & (
+    | { status: "ok"; facts: readonly CollectorFacts[Name][] }
+    | { status: "partial"; facts: readonly CollectorFacts[Name][]; reason: string }
+    | { status: "skipped"; facts: readonly []; reason: string }
+  );
+}[CollectorName];
+
+export type FindingStatus = "pass" | "warn" | "fail" | "skip";
+
+export interface Finding {
+  id: string;
+  status: FindingStatus;
+  title: string;
+  evidence: readonly string[];
+  nextStep?: string;
+}
+
+export interface ScanReport {
+  schemaVersion: 1;
+  input: ScanInput;
+  coverage: readonly CollectorCoverage[];
+  findings: readonly Finding[];
+  summary: {
+    coverage: "complete" | "partial" | "unavailable";
+    counts: Record<FindingStatus, number>;
+  };
+}

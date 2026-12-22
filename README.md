@@ -30,3 +30,18 @@ deploylens scan --json
 | Nginx points to unused port 3000 while the app is listening on 5000 | The configured upstream refused the connection. A scan expecting 5000 also reports the mismatch when the route is clear. |
 | Nginx points to port 5000 but the app has stopped | The upstream is unreachable even though the configured port matches the expected port. |
 | The scanner cannot read a config or verify process ownership | The report explains the missing evidence and still shows the observations it could collect. |
+
+## Planned report behavior
+
+The report will use `schemaVersion: 1` independently of the npm package version. It will include the requested domain, port, and health path when supplied, the coverage and limitations of each collector, the findings, and counts by finding status.
+
+Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list. A `partial` listener query can report a listening socket with unknown ownership. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
+
+| Finding status | Example |
+| --- | --- |
+| `pass` | A TCP connection to the configured upstream succeeded. |
+| `warn` | The connection attempt timed out, leaving upstream reachability uncertain. |
+| `fail` | The configured upstream refused a TCP connection. |
+| `skip` | The upstream comparison needs an Nginx route that couldn't be read. |
+
+The planned exit codes are `0` for usable evidence with no failed check, `1` for a failed check with usable evidence, and `2` for invalid usage or a scan with no usable evidence. A usable report can still have partial coverage. The current CLI displays a sample while the report is being connected to the scan.
