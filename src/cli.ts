@@ -2,8 +2,10 @@
 
 import { readFileSync } from "node:fs";
 import { parseCliArgs } from "./cli-args.js";
+import { loadDemoFacts } from "./demo-data.js";
 import { runScan } from "./scan.js";
-import { exitCodes } from "./scan-report.js";
+import { exitCodes, getScanExitCode } from "./scan-report.js";
+import { formatTerminalReport } from "./terminal-report.js";
 
 const generalHelp = `DeployLens — local deployment diagnostics
 
@@ -46,9 +48,15 @@ try {
       console.log(version);
       break;
     }
-    case "scan":
-      runScan(command.options);
+    case "scan": {
+      const { json, ...input } = command.options;
+      const report = runScan(input, loadDemoFacts);
+      console.log(json
+        ? JSON.stringify({ mode: "sample", ...report }, null, 2)
+        : `DeployLens sample scan\n\n${formatTerminalReport(report)}`);
+      process.exitCode = getScanExitCode(report);
       break;
+    }
   }
 } catch (error) {
   console.error(`DeployLens: ${error instanceof Error ? error.message : String(error)}`);

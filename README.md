@@ -44,4 +44,16 @@ Collector coverage describes how much the scanner could inspect. An `ok` listene
 | `fail` | The configured upstream refused a TCP connection. |
 | `skip` | The upstream comparison needs an Nginx route that couldn't be read. |
 
-The planned exit codes are `0` for usable evidence with no failed check, `1` for a failed check with usable evidence, and `2` for invalid usage or a scan with no usable evidence. A usable report can still have partial coverage. The current CLI displays a sample while the report is being connected to the scan.
+The exit codes are `0` for usable evidence with no failed check, `1` for a failed check with usable evidence, and `2` for invalid usage or a scan with no usable evidence. A usable report can still have partial coverage.
+
+## Try the sample scan
+
+Build from the project directory, then run one of the scan commands.
+
+```bash
+npm run build
+node dist/cli.js scan
+node dist/cli.js scan port 5000 --json
+```
+
+The CLI uses synthetic data for `api.example.test`. Nginx points to port 3000, the upstream connection is refused, and a listener is visible on port 5000. The second command adds an expected-port comparison. Both commands exit with code `1` for this sample. The test suite also runs a healthy fixture with an upstream on port 5000 that exits with code `0`.

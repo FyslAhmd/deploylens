@@ -14,7 +14,7 @@
     "node": "^22.0.0 || ^24.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-demo-data.mjs",
     "start": "node dist/cli.js",
     "test": "npm run build && node --test"
   },
