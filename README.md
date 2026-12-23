@@ -35,7 +35,7 @@ deploylens scan --json
 
 The report will use `schemaVersion: 1` independently of the npm package version. It will include the requested domain, port, and health path when supplied, the coverage and limitations of each collector, the findings, and counts by finding status.
 
-Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list. A `partial` listener query can report a listening socket with unknown ownership. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
+Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list or return sockets whose process IDs are hidden. A `partial` listener query reports the rows it could read and explains the output it couldn't use. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
 
 | Finding status | Example |
 | --- | --- |
