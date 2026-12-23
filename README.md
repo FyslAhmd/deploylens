@@ -18,8 +18,8 @@ deploylens scan --json
 
 - **Git workspace:** This directory is the project repository. The SSH remote is `git@github.com:FyslAhmd/deploylens.git`.
 - **Development machine:** Verified Node.js `24.20.0`, npm `11.19.0`, and Git `2.55.0` on the Mac.
-- **Ubuntu target:** Ubuntu 22.04 and newer. Use an isolated Ubuntu 22.04 lab as the minimum-version baseline and repeat release checks on Ubuntu 24.04. Record the versions actually tested before publishing. The CLI runtime targets maintained Node.js 22 and 24 releases.
-- **Lab plan:** Use a VM or spare VPS you control. Set up Nginx and a small Node app managed by PM2 in Week 2. Run the scanner as the normal user who runs the PM2 app. Use `api.example.test` and a loopback-only app on port 5000 for examples.
+- **Ubuntu target:** Ubuntu 22.04 and newer. Verify Ubuntu 22.04 as the minimum version and Ubuntu 24.04 before release. Record the versions actually tested before publishing. The CLI runtime targets maintained Node.js 22 and 24 releases.
+- **Lab plan:** Use the Ubuntu 26.04 VPS with Node 22 for the Week 2 lab. Set up Nginx and a small Node app managed by PM2, then run the scanner as the same normal user. Use `api.example.test` and a loopback-only app on port 5000 for examples.
 - **npm account:** Set up during release week. The CLI can be built and installed from a local tarball during development.
 
 ## First release checks
