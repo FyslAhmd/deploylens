@@ -4,15 +4,15 @@
 
 DeployLens `0.1.0` will let developers run one command on an Ubuntu server to see which deployment checks passed, what failed, and what to check next. It will compare the Nginx routes it can read with TCP listeners, upstream reachability, and PM2 app processes it can verify. The report will include the evidence behind each finding and identify any checks it had to skip.
 
-## Planned commands
+## Scan commands
 
 ```bash
 deploylens scan
 deploylens scan port 5000
-deploylens scan --json
+deploylens scan --domain api.example.test --health-path /health --json
 ```
 
-`scan` will discover and check the supported services on the local host. `scan port 5000` will run the same checks and verify the developer's expectation that the app listens on TCP port 5000. Terminal and JSON reports will come from the same findings. The scanner will inspect the server without changing service configuration.
+`scan` checks supported local services and routes. `scan port 5000` runs the same checks and adds IPv4 and IPv6 loopback probes for the expected port. `--domain` focuses the output on one exact Nginx hostname, and `--health-path` opts into a local HTTP check. Run as the user who owns the PM2 app to see its process and listener association. Scans leave service configuration as-is.
 
 ## Day 1 setup
 
@@ -27,13 +27,13 @@ deploylens scan --json
 | Lab case | What the report should say |
 | --- | --- |
 | Nginx points to port 5000 and the app is listening there | The configured upstream is reachable and the expected port is available. |
-| Nginx points to unused port 3000 while the app is listening on 5000 | The configured upstream refused the connection. A scan expecting 5000 also reports the mismatch when the route is clear. |
+| Nginx points to an unused port while the app is listening on 5000 | The configured upstream refused the connection. A scan expecting 5000 also reports the mismatch when the route is clear. |
 | Nginx points to port 5000 but the app has stopped | The upstream is unreachable even though the configured port matches the expected port. |
 | The scanner cannot read a config or verify process ownership | The report explains the missing evidence and still shows the observations it could collect. |
 
-## Planned report behavior
+## Report behavior
 
-The report will use `schemaVersion: 1` independently of the npm package version. It will include the requested domain, port, and health path when supplied, the coverage and limitations of each collector, the findings, and counts by finding status.
+The report uses `schemaVersion: 1` independently of the npm package version. JSON includes the scan input, collector coverage, normalized observations, findings, and counts by finding status. An expected-port probe can succeed even when an Nginx comparison is skipped due to incomplete route coverage.
 
 Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list or return sockets whose process IDs are hidden. A `partial` listener query reports the rows it could read and explains the output it couldn't use. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
 
@@ -46,7 +46,7 @@ Collector coverage describes how much the scanner could inspect. An `ok` listene
 
 The exit codes are `0` for usable evidence with no failed check, `1` for a failed check with usable evidence, and `2` for invalid usage or a scan with no usable evidence. A usable report can still have partial coverage.
 
-## Try the sample scan
+## Run from a development build
 
 Build from the project directory, then run one of the scan commands.
 
@@ -56,4 +56,4 @@ node dist/cli.js scan
 node dist/cli.js scan port 5000 --json
 ```
 
-The CLI uses synthetic data for `api.example.test`. Nginx points to port 3000, the upstream connection is refused, and a listener is visible on port 5000. The second command adds an expected-port comparison. Both commands exit with code `1` for this sample. The test suite also runs a healthy fixture with an upstream on port 5000 that exits with code `0`.
+These commands scan the host where they run. On the Ubuntu lab, the report can show the on-disk route for `api.example.test`, the Node listener on port 5000, and the associated PM2 process. Other sites or include files can result in partial coverage. The test suite exercises synthetic healthy and wrong-port deployments.

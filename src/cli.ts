@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { parseCliArgs } from "./cli-args.js";
-import { loadDemoFacts } from "./demo-data.js";
+import { collectLiveFacts } from "./live-collectors.js";
 import { runScan } from "./scan.js";
 import { exitCodes, getScanExitCode } from "./scan-report.js";
 import { formatTerminalReport } from "./terminal-report.js";
@@ -29,8 +29,8 @@ Options:
   --json                 Print JSON
   -h, --help             Show scan usage
 
-The port form adds an expected application port from 1 through 65535.
-This build displays sample data.`;
+The port form checks an expected application port from 1 through 65535.
+Run on your Ubuntu VPS to inspect the local deployment.`;
 
 try {
   const command = parseCliArgs(process.argv.slice(2));
@@ -50,10 +50,11 @@ try {
     }
     case "scan": {
       const { json, ...input } = command.options;
-      const report = runScan(input, loadDemoFacts);
+      const facts = await collectLiveFacts(input);
+      const report = runScan(input, () => facts);
       console.log(json
-        ? JSON.stringify({ mode: "sample", ...report }, null, 2)
-        : `DeployLens sample scan\n\n${formatTerminalReport(report)}`);
+        ? JSON.stringify({ mode: "live", ...report }, null, 2)
+        : `DeployLens live scan\n\n${formatTerminalReport(report)}`);
       process.exitCode = getScanExitCode(report);
       break;
     }

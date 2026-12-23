@@ -8,13 +8,14 @@
     "deploylens": "./dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/demo-data.*"
   ],
   "engines": {
     "node": "^22.0.0 || ^24.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/copy-demo-data.mjs",
+    "build": "tsc -p tsconfig.json",
     "start": "node dist/cli.js",
     "test": "npm run build && node --test"
   },
