@@ -3,6 +3,7 @@ import type {
   CollectorResult,
   Finding,
   ScanInput,
+  ScanObservations,
   ScanReport,
 } from "./scan-model.js";
 
@@ -17,6 +18,7 @@ export function createScanReport(
   { expectedPort, domain, healthPath }: ScanInput,
   collectors: readonly CollectorResult[],
   findings: readonly Finding[],
+  observations: ScanObservations,
 ): ScanReport {
   const coverage = collectors.map((result): CollectorCoverage => {
     if (result.status === "ok") {
@@ -40,6 +42,7 @@ export function createScanReport(
     schemaVersion: 1,
     input: { expectedPort, domain, healthPath },
     coverage,
+    observations,
     findings,
     summary: { coverage: coverageStatus, counts },
   };

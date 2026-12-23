@@ -5,20 +5,20 @@ import type {
   NginxRoute,
   ScanInput,
   ScanReport,
-  TcpEndpoint,
   TcpListener,
   TcpProbeResult,
 } from "./scan-model.js";
+import { formatEndpoint } from "./endpoint-format.js";
 import { createScanReport } from "./scan-report.js";
+import { getScanObservations } from "./scan-observations.js";
 
 type CollectFacts = (input: ScanInput) => readonly CollectorResult[];
 
 export function runScan(input: ScanInput, collectFacts: CollectFacts): ScanReport {
   const collectors = collectFacts(input);
   const nginx = collectors.find((result) => result.collector === "nginx");
-  const routes = (nginx?.facts ?? []).filter((route) => !input.domain || route.domain === input.domain);
-  const probes = collectors.find((result) => result.collector === "tcp")?.facts ?? [];
-  const listeners = collectors.find((result) => result.collector === "listeners")?.facts ?? [];
+  const observations = getScanObservations(input, collectors);
+  const { routes, listeners, tcp: probes, http: health } = observations;
 
   const findings = routes.map((route) => checkUpstream(route, probes));
   if (routes.length === 0) {
@@ -32,11 +32,10 @@ export function runScan(input: ScanInput, collectFacts: CollectFacts): ScanRepor
   if (input.expectedPort !== undefined) {
     findings.push(checkExpectedPort(input.expectedPort, routes, nginx?.status === "ok", listeners));
   }
-  const health = collectors.find((result) => result.collector === "http");
-  for (const result of health?.facts ?? []) {
+  for (const result of health) {
     findings.push(checkHttpHealth(result));
   }
-  return createScanReport(input, collectors, findings);
+  return createScanReport(input, collectors, findings, observations);
 }
 
 function checkHttpHealth(result: HttpProbeResult): Finding {
@@ -159,8 +158,4 @@ function checkExpectedPort(
 
 function describeRoute({ source, location, upstream }: NginxRoute): string {
   return `Nginx configuration on disk (${source.file}:${source.line}) points ${location} to ${formatEndpoint(upstream)}.`;
-}
-
-function formatEndpoint({ address, port }: TcpEndpoint): string {
-  return address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`;
 }

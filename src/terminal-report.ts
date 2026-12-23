@@ -1,3 +1,4 @@
+import { formatEndpoint } from "./endpoint-format.js";
 import type { FindingStatus, ScanReport } from "./scan-model.js";
 
 const priority: Record<FindingStatus, number> = { fail: 0, warn: 1, skip: 2, pass: 3 };
@@ -30,6 +31,37 @@ export function formatTerminalReport(report: ScanReport): string {
   }
   if (report.input.healthPath !== undefined) {
     lines.push(`Requested health path: ${report.input.healthPath}`);
+  }
+
+  const { listeners, pm2, tcp } = report.observations;
+  if (report.input.expectedPort !== undefined) {
+    lines.push("", "Expected port TCP probes:");
+    const expected = tcp.filter(({ target }) => target.port === report.input.expectedPort);
+    for (const result of expected) {
+      lines.push(`  ${formatEndpoint(result.target)} — ${result.outcome}`);
+    }
+    if (!expected.length) lines.push("  No result available.");
+  }
+  if (pm2.length) {
+    lines.push("", "PM2 processes:");
+    for (const app of pm2) {
+      if (app.state === "observed") {
+        const endpoints = app.listeners.map(formatEndpoint).join(", ");
+        lines.push(`  ${app.name} — observed PID ${app.pid}${endpoints ? ` → ${endpoints}` : ""}`);
+      } else {
+        lines.push(`  ${app.name} — unverified. ${app.reason}`);
+      }
+    }
+  }
+  if (listeners.length) {
+    lines.push("", `TCP listeners observed: ${listeners.length}`);
+    const previewLimit = 12;
+    for (const { endpoint, pid } of listeners.slice(0, previewLimit)) {
+      lines.push(`  ${formatEndpoint(endpoint)}${pid === undefined ? "" : ` — PID ${pid}`}`);
+    }
+    if (listeners.length > previewLimit) {
+      lines.push(`  ${listeners.length - previewLimit} more. Use --json for the full list.`);
+    }
   }
 
   return lines.join("\n");

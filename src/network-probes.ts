@@ -50,8 +50,10 @@ export async function collectNetworkProbes(
   }
 
   const http = await runBatch(reachable, deadline, httpTimeoutMs, concurrency,
-    (target, timeoutMs) => probeHttp(target, healthPath, timeoutMs));
-  if (http.skipped === 0) {
+    (target, timeoutMs) => probeHttp(target, healthPath, timeoutMs)).catch(() => undefined);
+  if (!http) {
+    results.push({ collector: "http", status: "skipped", reason: "HTTP probe collection failed.", facts: [] });
+  } else if (http.skipped === 0) {
     results.push({ collector: "http", status: "ok", facts: http.facts });
   } else {
     const reason = `The probe budget left ${http.skipped} HTTP target(s) unchecked.`;

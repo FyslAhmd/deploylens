@@ -78,10 +78,19 @@ export interface Finding {
   nextStep?: string;
 }
 
+export interface ScanObservations {
+  routes: readonly NginxRoute[];
+  listeners: readonly TcpListener[];
+  pm2: readonly Pm2ProcessObservation[];
+  tcp: readonly TcpProbeResult[];
+  http: readonly HttpProbeResult[];
+}
+
 export interface ScanReport {
   schemaVersion: 1;
   input: ScanInput;
   coverage: readonly CollectorCoverage[];
+  observations: ScanObservations;
   findings: readonly Finding[];
   summary: {
     coverage: "complete" | "partial" | "unavailable";
