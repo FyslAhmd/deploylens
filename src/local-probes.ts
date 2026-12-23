@@ -2,7 +2,7 @@ import { request } from "node:http";
 import { Socket } from "node:net";
 import { performance } from "node:perf_hooks";
 import { isLocalHealthPath } from "./health-path.js";
-import type { HttpProbeResult, TcpEndpoint, TcpProbeResult } from "./scan-model.js";
+import type { HttpProbeResult, TcpEndpoint, TcpProbeOutcome, TcpProbeResult } from "./scan-model.js";
 
 export function isLoopbackEndpoint(target: TcpEndpoint): boolean {
   return (target.address === "127.0.0.1" || target.address === "::1")
@@ -16,23 +16,24 @@ export function probeTcp(target: TcpEndpoint, timeoutMs: number): Promise<TcpPro
     const startedAt = performance.now();
     const socket = new Socket();
     let finished = false;
-    const timer = setTimeout(() => finish("timeout"), timeoutMs);
+    const timer = setTimeout(() => finish({ outcome: "timeout" }), timeoutMs);
 
-    function finish(outcome: TcpProbeResult["outcome"]) {
+    function finish(outcome: TcpProbeOutcome) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
       socket.destroy();
-      resolve({ target, outcome, elapsedMs: elapsedSince(startedAt) });
+      resolve({ target, ...outcome, elapsedMs: elapsedSince(startedAt) });
     }
 
-    socket.once("connect", () => finish("reachable"));
+    socket.once("connect", () => finish({ outcome: "reachable" }));
     socket.once("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "ECONNREFUSED") finish("refused");
-      else if (error.code === "ETIMEDOUT") finish("timeout");
-      else finish("unknown");
+      if (error.code === "ECONNREFUSED") finish({ outcome: "refused" });
+      else if (error.code === "ETIMEDOUT") finish({ outcome: "timeout" });
+      else if (error.code === "EAFNOSUPPORT") finish({ outcome: "unknown", reason: "address-family-unavailable" });
+      else finish({ outcome: "unknown" });
     });
-    socket.once("close", () => finish("unknown"));
+    socket.once("close", () => finish({ outcome: "unknown" }));
     socket.connect({ host: target.address, port: target.port });
   });
 }

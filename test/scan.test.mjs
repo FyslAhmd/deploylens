@@ -33,10 +33,11 @@ test("the healthy fixture passes the upstream and expected-port checks", () => {
   assert.deepEqual(report.findings.map(({ id, status }) => [id, status]), [
     ["DEP003", "pass"],
     ["DEP001", "pass"],
+    ["DEP007", "pass"],
   ]);
   assert.deepEqual(report.summary, {
     coverage: "complete",
-    counts: { pass: 2, warn: 0, fail: 0, skip: 0 },
+    counts: { pass: 3, warn: 0, fail: 0, skip: 0 },
   });
   assert.equal(getScanExitCode(report), 0);
 });
@@ -49,6 +50,7 @@ test("the wrong-port fixture separates reachability from the expected-port check
   assert.deepEqual(focused.findings.map(({ id, status }) => [id, status]), [
     ["DEP003", "fail"],
     ["DEP001", "fail"],
+    ["DEP007", "pass"],
   ]);
   assert.match(focused.findings[0].evidence.join(" "), /127\.0\.0\.1:3000 was refused/);
   assert.match(focused.findings[1].evidence.join(" "), /listener was observed at 127\.0\.0\.1:5000/);

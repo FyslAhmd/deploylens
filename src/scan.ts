@@ -9,9 +9,11 @@ import type {
   ScanReport,
   TcpProbeResult,
 } from "./scan-model.js";
+import { checkCoverage } from "./coverage-findings.js";
 import { buildDeploymentTopology } from "./deployment-topology.js";
 import { formatEndpoint } from "./endpoint-format.js";
 import { endpointKey } from "./endpoint-identity.js";
+import { checkExpectedListener } from "./expected-listener.js";
 import { createScanReport } from "./scan-report.js";
 import { getScanObservations } from "./scan-observations.js";
 
@@ -37,10 +39,13 @@ export function runScan(input: ScanInput, collectFacts: CollectFacts): ScanRepor
   }
   if (topology.expectedPort) {
     findings.push(checkExpectedPort(topology.expectedPort, endpoints, input.domain));
+    const inventory = collectors.find((result) => result.collector === "listeners");
+    findings.push(checkExpectedListener(topology.expectedPort.port, endpoints, inventory));
   }
   for (const result of observations.http) {
-    findings.push(checkHttpHealth(result));
+    if (result.path === input.healthPath) findings.push(checkHttpHealth(result));
   }
+  findings.push(...checkCoverage(collectors));
   return createScanReport(input, collectors, findings, observations, topology);
 }
 
@@ -61,10 +66,16 @@ function checkHttpHealth(result: HttpProbeResult): Finding {
   const code = result.statusCode;
   const evidence = [`${request} returned HTTP ${code}.`];
   if (code === 401 || code === 403) {
-    return { id: "DEP006", status: "warn", title: "HTTP health endpoint requires access", evidence };
+    return {
+      id: "DEP006", status: "warn", title: "HTTP health endpoint requires access",
+      evidence: [...evidence, "Application health is unverified."],
+    };
   }
   if (code >= 500 && code < 600) {
-    return { id: "DEP006", status: "fail", title: "HTTP health endpoint returned a server error", evidence };
+    return {
+      id: "DEP006", status: "fail", title: "HTTP health endpoint returned a server error", evidence,
+      nextStep: "Check the application's logs for the health request.",
+    };
   }
   if (code >= 200 && code < 300) {
     return { id: "DEP006", status: "pass", title: "HTTP health endpoint returned success", evidence };
@@ -108,7 +119,9 @@ function checkUpstream(route: NginxRoute, probe: TcpProbeResult | undefined): Fi
         id: "DEP003",
         status: "skip",
         title: `${route.domain} — upstream reachability could not be checked`,
-        evidence: [...evidence, `No usable TCP probe result was available for ${target}.`],
+        evidence: [...evidence, probe?.outcome === "unknown" && probe.reason === "address-family-unavailable"
+          ? `The address family for ${target} is unavailable.`
+          : `No usable TCP probe result was available for ${target}.`],
       };
   }
 }
@@ -152,6 +165,10 @@ function checkExpectedPort(
       title: `${route.domain} — configured port matches the expected port`,
       evidence,
     };
+  }
+  if (endpoints.get(endpointKey(route.upstream))?.tcp?.outcome === "reachable"
+    && endpoints.get(key)?.tcp?.outcome === "reachable") {
+    evidence.push("TCP connections succeeded on both the configured and expected ports.");
   }
   return {
     id: "DEP001",

@@ -29,11 +29,14 @@ export type Pm2ProcessObservation =
   | { name: string; state: "observed"; pid: number; listeners: readonly TcpEndpoint[] }
   | { name: string; state: "unverified"; reason: string };
 
-export interface TcpProbeResult {
+export type TcpProbeOutcome =
+  | { outcome: "reachable" | "refused" | "timeout" }
+  | { outcome: "unknown"; reason?: "address-family-unavailable" };
+
+export type TcpProbeResult = {
   target: TcpEndpoint;
-  outcome: "reachable" | "refused" | "timeout" | "unknown";
   elapsedMs?: number;
-}
+} & TcpProbeOutcome;
 
 export type HttpProbeResult = {
   target: TcpEndpoint;
