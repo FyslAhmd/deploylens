@@ -1,5 +1,5 @@
-import { isIP } from "node:net";
 import { parseArgs } from "node:util";
+import { normalizeHostname } from "./hostname.js";
 import type { ScanInput } from "./scan-model.js";
 
 export interface ScanOptions extends ScanInput {
@@ -71,10 +71,8 @@ function parsePort(value: string): number {
 }
 
 function parseDomain(value: string): string {
-  const hostname = value.replace(/\.$/u, "").toLowerCase();
-  const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-
-  if (hostname.length > 253 || isIP(hostname) || !hostname.split(".").every((part) => label.test(part))) {
+  const hostname = normalizeHostname(value);
+  if (hostname === undefined) {
     throw new Error("--domain requires an exact hostname such as api.example.test.");
   }
   return hostname;
