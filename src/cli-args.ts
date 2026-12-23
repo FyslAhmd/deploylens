@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { isLocalHealthPath } from "./health-path.js";
 import { normalizeHostname } from "./hostname.js";
 import type { ScanInput } from "./scan-model.js";
 
@@ -79,7 +80,7 @@ function parseDomain(value: string): string {
 }
 
 function parseHealthPath(value: string): string {
-  if (!value.startsWith("/") || value.startsWith("//") || /[?#\\\s\u0000-\u001f\u007f]/u.test(value)) {
+  if (!isLocalHealthPath(value)) {
     throw new Error("--health-path requires a local path such as /health, without a query or fragment.");
   }
   return value;
