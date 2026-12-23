@@ -1,14 +1,17 @@
 import type {
   CollectorResult,
+  EndpointEvidence,
+  ExpectedPortScope,
   Finding,
   HttpProbeResult,
   NginxRoute,
   ScanInput,
   ScanReport,
-  TcpListener,
   TcpProbeResult,
 } from "./scan-model.js";
+import { buildDeploymentTopology } from "./deployment-topology.js";
 import { formatEndpoint } from "./endpoint-format.js";
+import { endpointKey } from "./endpoint-identity.js";
 import { createScanReport } from "./scan-report.js";
 import { getScanObservations } from "./scan-observations.js";
 
@@ -18,10 +21,13 @@ export function runScan(input: ScanInput, collectFacts: CollectFacts): ScanRepor
   const collectors = collectFacts(input);
   const nginx = collectors.find((result) => result.collector === "nginx");
   const observations = getScanObservations(input, collectors);
-  const { routes, listeners, tcp: probes, http: health } = observations;
+  const topology = buildDeploymentTopology(input, observations, nginx?.status === "ok");
+  const endpoints = new Map(topology.endpoints.map((evidence) => [endpointKey(evidence.target), evidence]));
 
-  const findings = routes.map((route) => checkUpstream(route, probes));
-  if (routes.length === 0) {
+  const findings = topology.sites.flatMap(({ routes }) =>
+    routes.map((route) => checkUpstream(route, endpoints.get(endpointKey(route.upstream))?.tcp)),
+  );
+  if (topology.sites.length === 0) {
     findings.push({
       id: "DEP003",
       status: "skip",
@@ -29,13 +35,13 @@ export function runScan(input: ScanInput, collectFacts: CollectFacts): ScanRepor
       evidence: [nginx && nginx.status !== "ok" ? nginx.reason : "No matching route was observed."],
     });
   }
-  if (input.expectedPort !== undefined) {
-    findings.push(checkExpectedPort(input.expectedPort, routes, nginx?.status === "ok", listeners));
+  if (topology.expectedPort) {
+    findings.push(checkExpectedPort(topology.expectedPort, endpoints, input.domain));
   }
-  for (const result of health) {
+  for (const result of observations.http) {
     findings.push(checkHttpHealth(result));
   }
-  return createScanReport(input, collectors, findings, observations);
+  return createScanReport(input, collectors, findings, observations, topology);
 }
 
 function checkHttpHealth(result: HttpProbeResult): Finding {
@@ -69,11 +75,8 @@ function checkHttpHealth(result: HttpProbeResult): Finding {
   return { id: "DEP006", status: "warn", title: "HTTP health endpoint returned an unexpected status", evidence };
 }
 
-function checkUpstream(route: NginxRoute, probes: readonly TcpProbeResult[]): Finding {
+function checkUpstream(route: NginxRoute, probe: TcpProbeResult | undefined): Finding {
   const target = formatEndpoint(route.upstream);
-  const probe = probes.find(({ target }) =>
-    target.address === route.upstream.address && target.port === route.upstream.port,
-  );
   const evidence = [describeRoute(route)];
 
   switch (probe?.outcome) {
@@ -111,30 +114,33 @@ function checkUpstream(route: NginxRoute, probes: readonly TcpProbeResult[]): Fi
 }
 
 function checkExpectedPort(
-  expectedPort: number,
-  routes: readonly NginxRoute[],
-  completeNginxCoverage: boolean,
-  listeners: readonly TcpListener[],
+  { port: expectedPort, comparison, candidateDomains }: ExpectedPortScope,
+  endpoints: ReadonlyMap<string, EndpointEvidence>,
+  domain: string | undefined,
 ): Finding {
-  const [route] = routes;
-  if (!route || routes.length !== 1 || !completeNginxCoverage) {
+  if (comparison.status === "skipped") {
+    const reasons = {
+      "no-route": "No supported route was found in scope.",
+      "ambiguous-routes": "Multiple supported routes were found in scope.",
+      "incomplete-routing-coverage": "Nginx route coverage is incomplete.",
+    };
+    const evidence = [`Expected application port: ${expectedPort}.`, reasons[comparison.reason]];
+    if (candidateDomains.length) evidence.push(`Candidate domains: ${candidateDomains.join(", ")}.`);
     return {
       id: "DEP001",
       status: "skip",
       title: "The expected port could not be compared to a single configured route",
-      evidence: [
-        `Expected application port: ${expectedPort}.`,
-        `Matching Nginx routes observed: ${routes.length}.`,
-        ...(!completeNginxCoverage ? ["Nginx route coverage is incomplete."] : []),
-      ],
-      ...(routes.length > 1 ? { nextStep: "Use --domain to focus the scan on an exact hostname." } : {}),
+      evidence,
+      ...(domain === undefined && candidateDomains.length > 1
+        ? { nextStep: "Use --domain to focus the scan on one of the candidate hostnames." }
+        : {}),
     };
   }
 
+  const { route } = comparison;
   const evidence = [describeRoute(route), `Expected application port: ${expectedPort}.`];
-  const listener = listeners.find(({ endpoint }) =>
-    endpoint.address === route.upstream.address && endpoint.port === expectedPort,
-  );
+  const key = endpointKey({ address: route.upstream.address, port: expectedPort });
+  const listener = endpoints.get(key)?.listeners.find(({ match }) => match === "exact")?.bind;
   if (listener) {
     evidence.push(`A TCP listener was observed at ${formatEndpoint(listener.endpoint)}.`);
   }

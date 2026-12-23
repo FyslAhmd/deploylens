@@ -1,6 +1,7 @@
 import type {
   CollectorCoverage,
   CollectorResult,
+  DeploymentTopology,
   Finding,
   ScanInput,
   ScanObservations,
@@ -19,6 +20,7 @@ export function createScanReport(
   collectors: readonly CollectorResult[],
   findings: readonly Finding[],
   observations: ScanObservations,
+  topology: DeploymentTopology,
 ): ScanReport {
   const coverage = collectors.map((result): CollectorCoverage => {
     if (result.status === "ok") {
@@ -43,6 +45,7 @@ export function createScanReport(
     input: { expectedPort, domain, healthPath },
     coverage,
     observations,
+    topology,
     findings,
     summary: { coverage: coverageStatus, counts },
   };

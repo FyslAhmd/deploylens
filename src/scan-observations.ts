@@ -1,3 +1,4 @@
+import { endpointKey, loopbackTargets, matchListener } from "./endpoint-identity.js";
 import type { CollectorResult, ScanInput, ScanObservations, TcpEndpoint } from "./scan-model.js";
 
 export function getScanObservations(input: ScanInput, collectors: readonly CollectorResult[]): ScanObservations {
@@ -11,19 +12,20 @@ export function getScanObservations(input: ScanInput, collectors: readonly Colle
   const scopedRoutes = routes.filter((route) => route.domain === input.domain);
   const targets = scopedRoutes.map((route) => route.upstream);
   if (input.expectedPort !== undefined) {
-    targets.push({ address: "127.0.0.1", port: input.expectedPort }, { address: "::1", port: input.expectedPort });
+    targets.push(...loopbackTargets(input.expectedPort));
   }
 
-  const scopedListeners = listeners.filter(({ endpoint }) => targets.some((target) => bindCoversTarget(endpoint, target)));
-  const scopedPids = new Set(scopedListeners.map(({ pid }) => pid));
+  const scopedListeners = listeners.filter(({ endpoint }) =>
+    endpoint.port === input.expectedPort || targets.some((target) => matchListener(endpoint, target)),
+  );
+  const scopedBinds = new Set(scopedListeners.map(({ endpoint, pid }) => `${endpointKey(endpoint)}\0${pid}`));
   const scopedPm2 = pm2.flatMap((app) => {
     if (app.state !== "observed") return [];
-    const appListeners = app.listeners.filter((endpoint) => targets.some((target) => bindCoversTarget(endpoint, target)));
-    return appListeners.length || scopedPids.has(app.pid) ? [{ ...app, listeners: appListeners }] : [];
+    const appListeners = app.listeners.filter((endpoint) => scopedBinds.has(`${endpointKey(endpoint)}\0${app.pid}`));
+    return appListeners.length ? [{ ...app, listeners: appListeners }] : [];
   });
-  const inScope = ({ target }: { target: TcpEndpoint }) => targets.some((endpoint) =>
-    endpoint.address === target.address && endpoint.port === target.port,
-  );
+  const targetKeys = new Set(targets.map(endpointKey));
+  const inScope = ({ target }: { target: TcpEndpoint }) => targetKeys.has(endpointKey(target));
   return {
     routes: scopedRoutes,
     listeners: scopedListeners,
@@ -31,12 +33,4 @@ export function getScanObservations(input: ScanInput, collectors: readonly Colle
     tcp: tcp.filter(inScope),
     http: http.filter(inScope),
   };
-}
-
-function bindCoversTarget(bind: TcpEndpoint, target: TcpEndpoint): boolean {
-  return bind.port === target.port && (
-    bind.address === target.address || bind.address === "*"
-    || (bind.address === "0.0.0.0" && target.address === "127.0.0.1")
-    || (bind.address === "::" && target.address === "::1")
-  );
 }

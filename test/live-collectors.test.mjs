@@ -45,6 +45,8 @@ test("PM2 and the host report share the same listener snapshot", async () => {
   assert.deepEqual(facts, [nginx, listeners, pm2, tcp]);
   const report = runScan(input, () => facts);
   assert.deepEqual(report.observations.pm2, pm2.facts);
+  const endpoint = report.topology.endpoints.find(({ target }) => target.address === lab.address);
+  assert.deepEqual(endpoint.listeners[0].process, { name: "deploylens-api", pid: 12345 });
   assert.match(formatTerminalReport(report), /deploylens-api — observed PID 12345 → 127\.0\.0\.1:5000/u);
   assert.match(formatTerminalReport(report), /127\.0\.0\.1:5000 — reachable/u);
 });
