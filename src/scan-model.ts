@@ -26,7 +26,7 @@ export interface TcpListener {
 }
 
 export type Pm2ProcessObservation =
-  | { name: string; state: "observed"; pid: number }
+  | { name: string; state: "observed"; pid: number; listeners: readonly TcpEndpoint[] }
   | { name: string; state: "unverified"; reason: string };
 
 export interface TcpProbeResult {
