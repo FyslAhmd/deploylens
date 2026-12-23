@@ -1,4 +1,5 @@
 import { performance } from "node:perf_hooks";
+import { endpointKey, loopbackTargets } from "./endpoint-identity.js";
 import { isLocalHealthPath } from "./health-path.js";
 import { isLoopbackEndpoint, probeHttp, probeTcp } from "./local-probes.js";
 import type { CollectorResult, NginxRoute, ScanInput, TcpEndpoint } from "./scan-model.js";
@@ -68,14 +69,13 @@ function selectTargets(input: ScanInput, routes: readonly NginxRoute[]): TcpEndp
   const targets = new Map<string, TcpEndpoint>();
   function add(target: TcpEndpoint) {
     if (isLoopbackEndpoint(target)) {
-      targets.set(`${target.address}:${target.port}`, { address: target.address, port: target.port });
+      targets.set(endpointKey(target), { address: target.address, port: target.port });
     }
   }
 
   // Prioritize the explicitly requested port within the shared probe budget.
   if (input.expectedPort !== undefined) {
-    add({ address: "127.0.0.1", port: input.expectedPort });
-    add({ address: "::1", port: input.expectedPort });
+    for (const target of loopbackTargets(input.expectedPort)) add(target);
   }
   for (const route of routes) {
     if (input.domain === undefined || route.domain === input.domain) add(route.upstream);

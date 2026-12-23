@@ -86,11 +86,39 @@ export interface ScanObservations {
   http: readonly HttpProbeResult[];
 }
 
+export type ListenerMatch = "exact" | "address-family-wildcard" | "unspecified-family-wildcard";
+
+export interface EndpointEvidence {
+  target: TcpEndpoint;
+  listeners: readonly {
+    bind: TcpListener;
+    match: ListenerMatch;
+    process?: { name: string; pid: number };
+  }[];
+  tcp?: TcpProbeResult;
+  http: readonly HttpProbeResult[];
+}
+
+export interface ExpectedPortScope {
+  port: number;
+  candidateDomains: readonly string[];
+  comparison:
+    | { status: "selected"; route: NginxRoute }
+    | { status: "skipped"; reason: "no-route" | "ambiguous-routes" | "incomplete-routing-coverage" };
+}
+
+export interface DeploymentTopology {
+  sites: readonly { domain: string; routes: readonly NginxRoute[] }[];
+  endpoints: readonly EndpointEvidence[];
+  expectedPort?: ExpectedPortScope;
+}
+
 export interface ScanReport {
   schemaVersion: 1;
   input: ScanInput;
   coverage: readonly CollectorCoverage[];
   observations: ScanObservations;
+  topology: DeploymentTopology;
   findings: readonly Finding[];
   summary: {
     coverage: "complete" | "partial" | "unavailable";

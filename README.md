@@ -35,6 +35,8 @@ deploylens scan --domain api.example.test --health-path /health --json
 
 The report uses `schemaVersion: 1` independently of the npm package version. JSON includes the scan input, collector coverage, normalized observations, findings, and counts by finding status. An expected-port probe can succeed even when an Nginx comparison is skipped due to incomplete route coverage.
 
+The JSON `topology` groups routes by site and links each upstream to listener, PM2, and probe evidence when available. Wildcard binds are labeled separately from exact binds. TCP results are tied to their exact address and port, so results for IPv4 and IPv6 can differ. If several sites are candidates for an expected-port comparison, the report lists them and suggests `--domain`.
+
 Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list or return sockets whose process IDs are hidden. A `partial` listener query reports the rows it could read and explains the output it couldn't use. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
 
 | Finding status | Example |
