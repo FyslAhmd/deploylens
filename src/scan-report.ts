@@ -16,7 +16,7 @@ export const exitCodes = {
 } as const;
 
 export function createScanReport(
-  { expectedPort, domain, healthPath }: ScanInput,
+  { expectedPort, domain, healthPath, nginxConfigDir }: ScanInput,
   collectors: readonly CollectorResult[],
   findings: readonly Finding[],
   observations: ScanObservations,
@@ -43,7 +43,7 @@ export function createScanReport(
   return {
     schemaVersion: 1,
     probeSource: "local-loopback",
-    input: { expectedPort, domain, healthPath },
+    input: { expectedPort, domain, healthPath, ...(nginxConfigDir === undefined ? {} : { nginxConfigDir }) },
     coverage,
     observations,
     topology,

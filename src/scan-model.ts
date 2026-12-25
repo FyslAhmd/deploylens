@@ -2,6 +2,7 @@ export interface ScanInput {
   expectedPort?: number;
   domain?: string;
   healthPath?: string;
+  nginxConfigDir?: string;
 }
 
 export interface TcpEndpoint {

@@ -39,3 +39,11 @@ test("malformed command syntax, hostnames, and health paths are rejected", () =>
     assert.throws(() => parseCliArgs(["scan", "--health-path", path]), /local path/);
   }
 });
+
+test("alternate Nginx configuration roots must be explicit absolute paths", () => {
+  const parsed = parseCliArgs(["scan", "--nginx-config-dir", "/tmp/lab files"]);
+  assert.equal(parsed.options.nginxConfigDir, "/tmp/lab files");
+  assert.throws(() => parseCliArgs(["scan", "--nginx-config-dir", "./lab"]), /absolute local directory/u);
+  assert.throws(() => parseCliArgs(["scan", "--nginx-config-dir", "/tmp/lab\u001b"]), /absolute local directory/u);
+  assert.throws(() => parseCliArgs(["--nginx-config-dir", "/tmp/lab"]), /Use scan/u);
+});

@@ -31,6 +31,9 @@ export function formatTerminalReport(report: ScanReport): string {
     lines.push(`  ${item.collector}: ${item.status}`);
   }
   lines.push(`Scope: ${report.input.domain ?? "all observed sites"}`);
+  if (report.input.nginxConfigDir !== undefined) {
+    lines.push(`Nginx configuration directory: ${report.input.nginxConfigDir}`);
+  }
   lines.push("Probe source: local loopback");
   if (report.input.expectedPort !== undefined) {
     lines.push(`Expected application port: ${report.input.expectedPort}`);
