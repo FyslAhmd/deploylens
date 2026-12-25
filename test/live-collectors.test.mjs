@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runCommand } from "../dist/command-runner.js";
 import { collectLiveFacts } from "../dist/live-collectors.js";
+import { formatJsonReport } from "../dist/report-output.js";
+import { getScanExitCode } from "../dist/scan-report.js";
 import { runScan } from "../dist/scan.js";
+import { collectTcpListeners } from "../dist/tcp-listeners.js";
 import { formatTerminalReport } from "../dist/terminal-report.js";
 
 const lab = { address: "127.0.0.1", port: 5000 };
@@ -65,10 +69,51 @@ test("a missing PM2 instance still produces listener and upstream evidence", asy
   assert.deepEqual(report.observations.tcp, tcp.facts);
 });
 
+test("listener command failures preserve other evidence and summarize diagnostics safely", async (t) => {
+  const marker = "DEPLOYLENS_FAKE_SECRET";
+  const cases = [
+    { name: "timeout", script: "console.error(marker); setInterval(() => {}, 1000);", reason: /timed out/u },
+    { name: "output limit", script: "console.log(marker.repeat(300));", reason: /exceeded the output limit/u },
+    { name: "permission denied", script: "console.error('Operation not permitted:', marker); process.exit(1);", reason: /Permission denied/u },
+    {
+      name: "incomplete output",
+      script: `console.log('LISTEN 0 511 127.0.0.1:5000 0.0.0.0:*'); console.log(marker); console.error(marker);`,
+      status: "partial", reason: /Unrecognized ss output.*reported a diagnostic/u,
+    },
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const facts = await collectLiveFacts({}, {
+        nginx: async () => nginx,
+        listeners: () => collectTcpListeners({
+          platform: "linux",
+          run: () => runCommand(process.execPath, ["-e", `const marker = process.argv[1]; ${scenario.script}`, marker], {
+            timeoutMs: 1000, maxOutputBytes: 1024,
+          }),
+        }),
+        pm2: async () => ({ collector: "pm2", status: "skipped", reason: "No PM2 home", facts: [] }),
+        probes: async () => [tcp],
+      });
+      const report = runScan({}, () => facts);
+      const coverage = report.coverage.find(({ collector }) => collector === "listeners");
+      assert.equal(coverage.status, scenario.status ?? "skipped");
+      assert.match(coverage.reason, scenario.reason);
+      assert.equal(report.summary.coverage, "partial");
+      assert.equal(getScanExitCode(report), 0);
+      assert.deepEqual(report.observations.routes, nginx.facts);
+      assert.deepEqual(report.observations.tcp, tcp.facts);
+      assert.deepEqual(report.observations.listeners, scenario.status ? [{ endpoint: lab }] : []);
+      for (const output of [formatJsonReport(report), formatTerminalReport(report)]) {
+        assert.ok(!output.includes(marker), "Raw listener output should stay private.");
+      }
+    });
+  }
+});
+
 test("an unexpected collector error leaves unrelated evidence available", async () => {
   const input = { expectedPort: 5000 };
   const facts = await collectLiveFacts(input, {
-    nginx: async () => { throw new Error("private detail"); },
+    nginx: async () => { throw Object.assign(new Error("private detail"), { code: "EACCES" }); },
     listeners: async () => listeners,
     pm2: async () => { throw new Error("private PM2 detail"); },
     probes: async (request, routes) => {
@@ -80,7 +125,8 @@ test("an unexpected collector error leaves unrelated evidence available", async 
   const report = runScan(input, () => facts);
   assert.deepEqual(report.coverage.map(({ status }) => status), ["skipped", "ok", "skipped", "ok"]);
   assert.deepEqual(report.observations.tcp, tcp.facts);
-  assert.doesNotMatch(JSON.stringify(report), /private/iu);
+  assert.doesNotMatch(formatJsonReport(report), /private/iu);
+  assert.doesNotMatch(formatTerminalReport(report), /private/iu);
 });
 
 test("probe failure does not remove inventory coverage and optional HTTP is marked skipped", async () => {

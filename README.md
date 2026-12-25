@@ -41,6 +41,8 @@ The JSON `topology` groups routes by site and links each upstream to listener, P
 
 Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list or return sockets whose process IDs are hidden. A `partial` listener query reports the rows it could read and explains the output it couldn't use. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
 
+A scan probes up to 32 distinct loopback endpoints, prioritizing the expected port when supplied. TCP and opt-in HTTP probes share a five-second budget and run up to four at a time. Coverage explains when the endpoint limit or the time budget leaves targets unchecked. Reports include selected observations such as hostnames, configuration file locations, and HTTP status codes. Review that metadata before sharing a report.
+
 The diagnostic IDs distinguish the configured port comparison (`DEP001`), configured upstream reachability (`DEP003`), HTTP health response (`DEP006`), and expected-port reachability (`DEP007`). The expected-port check requires a complete listener inventory and refusals from all applicable loopback probes before it reports a missing listener. Coverage findings (`COV001`–`COV005`) explain what each collector could only partially check or had to skip.
 
 The terminal groups a confirmed port mismatch and refused connection when they refer to the same on-disk route. The next step appears with the first actionable finding. JSON retains each diagnostic record and identifies the probe source as `local-loopback`.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,11 +28,19 @@ test("a child access error is classified without returning raw output", async ()
   assert.deepEqual(result, { ok: false, reason: "permission-denied" });
 });
 
-test("a child that exceeds its timeout is stopped", async () => {
-  const result = await runCommand(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
-    timeoutMs: 100,
+test("a child that exceeds its timeout is stopped", async (t) => {
+  const work = await mkdtemp(join(tmpdir(), "deploylens-timeout-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const pidFile = join(work, "child.pid");
+  const result = await runCommand(process.execPath, ["-e", `
+    require('node:fs').writeFileSync(process.argv[1], String(process.pid));
+    setInterval(() => {}, 1000);
+  `, pidFile], {
+    timeoutMs: 1000,
   });
   assert.deepEqual(result, { ok: false, reason: "timeout" });
+  const pid = Number(await readFile(pidFile, "utf8"));
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
 
 test("oversized output is discarded and distinguished from timeout", async () => {

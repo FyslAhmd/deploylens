@@ -5,6 +5,7 @@ import { isLoopbackEndpoint, probeHttp, probeTcp } from "./local-probes.js";
 import type { CollectorResult, NginxRoute, ScanInput, TcpEndpoint } from "./scan-model.js";
 
 type ProbeCollection = Extract<CollectorResult, { collector: "tcp" | "http" }>;
+const maxProbeTargets = 32;
 
 interface ProbeOptions {
   budgetMs?: number;
@@ -20,15 +21,20 @@ export async function collectNetworkProbes(
 ): Promise<ProbeCollection[]> {
   const deadline = performance.now() + budgetMs;
   const targets = selectTargets(input, routes);
-  const tcp = await runBatch(targets, deadline, tcpTimeoutMs, concurrency, probeTcp);
+  const selected = targets.slice(0, maxProbeTargets);
+  const omitted = targets.length - selected.length;
+  const tcp = await runBatch(selected, deadline, tcpTimeoutMs, concurrency, probeTcp);
   const results: ProbeCollection[] = [];
 
   if (!targets.length) {
     results.push({ collector: "tcp", status: "skipped", reason: "No supported loopback TCP targets were selected.", facts: [] });
-  } else if (tcp.skipped === 0) {
+  } else if (omitted === 0 && tcp.skipped === 0) {
     results.push({ collector: "tcp", status: "ok", facts: tcp.facts });
   } else {
-    const reason = `The probe budget left ${tcp.skipped} TCP target(s) unchecked.`;
+    const limitations: string[] = [];
+    if (omitted > 0) limitations.push(`The probe target limit left ${omitted} TCP target(s) unchecked.`);
+    if (tcp.skipped > 0) limitations.push(`The probe budget left ${tcp.skipped} TCP target(s) unchecked.`);
+    const reason = limitations.join(" ");
     results.push(tcp.facts.length
       ? { collector: "tcp", status: "partial", reason, facts: tcp.facts }
       : { collector: "tcp", status: "skipped", reason, facts: [] });
