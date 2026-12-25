@@ -1,75 +1,111 @@
 # DeployLens
 
-## Release goal
+DeployLens is a read-only CLI for troubleshooting deployments on Ubuntu. Run it on the server to see which Nginx routes point to reachable local ports, what TCP listeners are present, and which listener owners it can verify through PM2. The report shows the evidence behind each finding and suggests what to check next.
 
-DeployLens `0.1.0` will let developers run one command on an Ubuntu server to see which deployment checks passed, what failed, and what to check next. It will compare the Nginx routes it can read with TCP listeners, upstream reachability, and PM2 app processes it can verify. The report will include the evidence behind each finding and identify any checks it had to skip.
+## Requirements
 
-## Scan commands
+- **Ubuntu and Node.js.** The first release targets Ubuntu 22.04 LTS or newer with Node.js 22 or 24. The live lab was verified on Ubuntu 26.04.1 LTS with Node.js 22.24.0, npm 12.2.3, and Nginx 1.28.3. The local test suite also ran on macOS with Node.js 24.20.0.
+- **Listener inventory.** Ubuntu's `ss` command comes from `iproute2`. Restricted visibility can hide listener PIDs.
+- **Nginx and PM2.** These are optional collectors. The verified lab uses a simple Nginx reverse proxy and a same-user PM2 app in fork mode. The PM2 collector tests also use a PM2 7.0.0 fixture. Run as the Unix user that owns the PM2 app to see its process association when the listener PID is visible. PM2 verification uses `ps` from `procps`.
+
+## Quick start
+
+After `0.1.0` is published, SSH into the Ubuntu server that runs your app and install DeployLens in a directory owned by your normal user. The `PATH` line makes the local executable available in your current shell.
+
+```bash
+mkdir -p ~/deploylens-check
+cd ~/deploylens-check
+npm install deploylens@0.1.0
+export PATH="$PWD/node_modules/.bin:$PATH"
+deploylens --version
+```
+
+Start with a scan of supported local routes and services. If your app is supposed to listen on port `5000`, the second command runs the same scan and also checks that expected port on IPv4 and IPv6 loopback. DeployLens compares the expected port with the configured upstream when it can select a single route with complete route coverage.
 
 ```bash
 deploylens scan
 deploylens scan port 5000
-deploylens scan --domain api.example.test --health-path /health --json
 ```
 
-`scan` checks supported local services and routes. `scan port 5000` runs the same checks and adds IPv4 and IPv6 loopback probes for the expected port. `--domain` focuses the output on one exact Nginx hostname, and `--health-path` opts into a local HTTP check. Run as the user who owns the PM2 app to see its process and listener association. Scans leave service configuration as-is.
-
-If your Nginx configuration is outside `/etc/nginx`, use `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`. DeployLens reads routes from that directory and reports the resulting on-disk configuration.
-
-## Day 1 setup
-
-- **Git workspace:** This directory is the project repository. The SSH remote is `git@github.com:FyslAhmd/deploylens.git`.
-- **Development machine:** Verified Node.js `24.20.0`, npm `11.19.0`, and Git `2.55.0` on the Mac.
-- **Ubuntu target:** Ubuntu 22.04 and newer. Verify Ubuntu 22.04 as the minimum version and Ubuntu 24.04 before release. Record the versions actually tested before publishing. The CLI runtime targets maintained Node.js 22 and 24 releases.
-- **Lab plan:** Use the Ubuntu 26.04 VPS with Node 22 for the Week 2 lab. Set up Nginx and a small Node app managed by PM2, then run the scanner as the same normal user. Use `api.example.test` and a loopback-only app on port 5000 for examples.
-- **npm account:** Set up during release week. The CLI can be built and installed from a local tarball during development.
-
-## First release checks
-
-| Lab case | What the report should say |
-| --- | --- |
-| Nginx points to port 5000 and the app is listening there | The configured upstream is reachable and the expected port is available. |
-| Nginx points to an unused port while the app is listening on 5000 | The configured upstream refused the connection. A scan expecting 5000 also reports the mismatch when the route is clear. |
-| Nginx points to port 5000 but the app has stopped | The upstream is unreachable even though the configured port matches the expected port. |
-| The scanner cannot read a config or verify process ownership | The report explains the missing evidence and still shows the observations it could collect. |
-
-## First release scope
-
-- Nginx checks cover exact hostnames with a simple root `location /` and a literal HTTP proxy target on `127.0.0.1` or `::1` with an explicit port. Named upstream pools, variable targets, and routes that depend on rewrites or regex locations can leave route coverage incomplete. The scanner reads configuration on disk and cannot verify whether Nginx loaded the latest edit.
-- TCP results describe local reachability. The optional HTTP health check requests a path directly on the reachable loopback endpoint. Public URLs, DNS, TLS, firewall reachability, and container networking are outside the first release scope.
-- Process associations require evidence from the current user's supported PM2 PID layout and the Linux listener inventory. Restricted process visibility and other process managers can leave ownership unverified.
-
-## Report behavior
-
-The report uses `schemaVersion: 1` independently of the npm package version. JSON includes the scan input, collector coverage, normalized observations, findings, and counts by finding status. An expected-port probe can succeed even when an Nginx comparison is skipped due to incomplete route coverage.
-
-The JSON `topology` groups routes by site and links each upstream to listener, PM2, and probe evidence when available. Wildcard binds are labeled separately from exact binds. TCP results are tied to their exact address and port, so results for IPv4 and IPv6 can differ. If several sites are candidates for an expected-port comparison, the report lists them and suggests `--domain`.
-
-Collector coverage describes how much the scanner could inspect. An `ok` listener query can verify an empty list or return sockets whose process IDs are hidden. A `partial` listener query reports the rows it could read and explains the output it couldn't use. A `skipped` Nginx check can explain that it couldn't read the configuration. A TCP refusal is a separate observation that can support an upstream reachability finding.
-
-A scan probes up to 32 distinct loopback endpoints, prioritizing the expected port when supplied. TCP and opt-in HTTP probes share a five-second budget and run up to four at a time. Coverage explains when the endpoint limit or the time budget leaves targets unchecked. Reports include selected observations such as hostnames, configuration file locations, and HTTP status codes. Review that metadata before sharing a report.
-
-The diagnostic IDs distinguish the configured port comparison (`DEP001`), configured upstream reachability (`DEP003`), HTTP health response (`DEP006`), and expected-port reachability (`DEP007`). The expected-port check requires a complete listener inventory and refusals from all applicable loopback probes before it reports a missing listener. Coverage findings (`COV001`–`COV005`) explain what each collector could only partially check or had to skip.
-
-The terminal groups a confirmed port mismatch and refused connection when they refer to the same on-disk route. The next step appears with the first actionable finding. JSON retains each diagnostic record and identifies the probe source as `local-loopback`.
-
-| Finding status | Example |
-| --- | --- |
-| `pass` | A TCP connection to the configured upstream succeeded. |
-| `warn` | The connection attempt timed out, leaving upstream reachability uncertain. |
-| `fail` | The configured upstream refused a TCP connection. |
-| `skip` | The upstream comparison needs an Nginx route that couldn't be read. |
-
-The exit codes are `0` for usable evidence with no failed check, `1` for a failed check with usable evidence, and `2` for invalid usage or a scan with no usable evidence. A usable report can still have partial coverage.
-
-## Run from a development build
-
-Build from the project directory, then run one of the scan commands.
+Replace the example hostname and path with your deployment's values. `--domain` focuses the report on an exact Nginx hostname. `--health-path` opts into a direct HTTP request to a reachable loopback endpoint. `--json` writes a single JSON report to stdout for use in scripts.
 
 ```bash
-npm run build
-node dist/cli.js scan
-node dist/cli.js scan port 5000 --json
+deploylens scan port 5000 --domain api.example.test --health-path /health
+deploylens scan port 5000 --domain api.example.test --health-path /health --json > report.json
 ```
 
-These commands scan the host where they run. On the Ubuntu lab, the report can show the on-disk route for `api.example.test`, the Node listener on port 5000, and the associated PM2 process. Other sites or include files can result in partial coverage. The test suite exercises synthetic healthy and wrong-port deployments.
+The default configuration directory is `/etc/nginx`. If you use a different layout, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
+
+## Read the report
+
+This excerpt uses a synthetic hostname, app name, and PID. The Nginx configuration on disk points to port `5000`, the TCP probe connected, and the health path returned HTTP 200. PM2 and socket evidence link an observed app process to the listener. The configured port comparison was skipped because route coverage was partial.
+
+```text
+DeployLens live scan
+
+3 checks passed. Collector coverage is partial.
+
+[SKIP] DEP001 The expected port could not be compared to a single configured route
+  Evidence: Expected application port: 5000.
+  Evidence: Nginx route coverage is incomplete.
+  Evidence: Candidate domains: api.example.test.
+[SKIP] COV001 Nginx route coverage is partial
+  Evidence: An Nginx include outside the configuration directory was skipped.
+[PASS] DEP003 api.example.test — configured upstream is reachable
+  Evidence: Nginx configuration on disk (/etc/nginx/conf.d/api.conf:6) points / to 127.0.0.1:5000.
+  Evidence: A TCP connection to 127.0.0.1:5000 succeeded.
+[PASS] DEP007 Expected port 5000 is reachable on IPv4 loopback
+  Evidence: TCP probe to 127.0.0.1:5000: reachable.
+  Evidence: TCP probe to [::1]:5000: refused.
+  Evidence: Listener observed at 127.0.0.1:5000 with PID 12345.
+[PASS] DEP006 HTTP health endpoint returned success
+  Evidence: GET http://127.0.0.1:5000/health returned HTTP 200.
+
+Checks: 3 passed, 0 warned, 0 failed, 2 skipped
+Collector coverage: partial
+
+PM2 processes:
+  example-api — observed PID 12345 → 127.0.0.1:5000
+```
+
+### Skipped checks
+
+| Coverage ID | What to check |
+| --- | --- |
+| `COV001` Nginx routes | Review which config directory is being read, whether the files are readable, and whether the route uses a supported form. Partial route inventory can prevent a port comparison even if a visible route is reachable. |
+| `COV002` TCP listeners | Check that `ss` is available and the current user can see the relevant socket evidence. PID visibility affects process associations. |
+| `COV003` PM2 processes | Run the scan as the PM2 app's owner and check that it can read the app and daemon PID files. Other checks can still run. |
+| `COV004` TCP probes | Check whether there are supported loopback targets. Focus the scan with `--domain` or prioritize an expected port if limits left targets unchecked. |
+| `COV005` HTTP health probes | Check whether the app is reachable over TCP first. When time is exhausted, focus the scan on your app's domain or port. HTTP probes run only when you supply `--health-path`. |
+
+If several routes are candidates for the expected port, supply `--domain` to narrow the scan. When Nginx's configuration matches the expected port and the connection is refused, check the application listener. A confirmed port mismatch and refusal for the same route appear together in the terminal report.
+
+### Exit codes and JSON
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The scan collected usable evidence and no check failed. Warnings, skips, and partial coverage can still appear. |
+| `1` | At least one check failed and the scan collected usable evidence. |
+| `2` | Invalid usage or a scan with no usable evidence. Invalid usage writes its message to stderr. |
+
+JSON uses `schemaVersion: 1` and `probeSource: "local-loopback"`. Use `coverage` to see which collectors had usable evidence, `findings` to inspect each check, and `topology` to map sites to their upstream and listener evidence. The report can contain hostnames, configuration paths, and process IDs. Review those fields before sharing it.
+
+## Scope and limits
+
+- Supported Nginx routes use an exact hostname and a simple root `location /` that proxies to `http://127.0.0.1:<port>` or `http://[::1]:<port>`. Named upstream pools, variable targets, rewrites, and regex locations can leave coverage incomplete. Nginx observations describe the files on disk. A running worker may still be using a previous configuration.
+- TCP and opt-in HTTP probes use loopback, share a five-second budget, and run up to four at a time. A scan probes at most 32 distinct loopback endpoints, with the expected port first when supplied. Public URLs, DNS, TLS, firewall reachability, and container networking are outside the first release scope.
+- Process associations use the current user's supported PM2 PID layout and a matching listener PID. A limited socket inventory can leave ownership unverified. Other process managers are outside the first release scope.
+
+## Develop locally
+
+```bash
+npm ci
+npm test
+node dist/cli.js --help
+```
+
+`npm test` builds the CLI and runs the test suite. Live Linux listener and PM2 observations are available on Ubuntu. The suite also exercises local HTTP and TCP fixtures on macOS.
+
+## License
+
+[MIT](LICENSE)
