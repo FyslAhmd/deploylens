@@ -38,35 +38,22 @@ The default configuration directory is `/etc/nginx`. If you use a different layo
 
 ## Read the report
 
-This excerpt uses a synthetic hostname, app name, and PID. The Nginx configuration on disk points to port `5000`, the TCP probe connected, and the health path returned HTTP 200. PM2 and socket evidence link an observed app process to the listener. The configured port comparison was skipped because route coverage was partial.
+The default report puts the expected port first and shows a short line for each relevant check. Without a port or domain, it starts with a server overview. This example shows a reachable local port and incomplete Nginx coverage.
 
 ```text
-DeployLens live scan
+DeployLens · Port 3000
 
-3 checks passed. Collector coverage is partial.
+✓ TCP        Port 3000 is reachable on IPv4 and IPv6 loopback
+? Nginx      Couldn’t verify which route forwards to port 3000.
+? PM2        Observed example-api. Ownership of port 3000 is unverified.
 
-[SKIP] DEP001 The expected port could not be compared to a single configured route
-  Evidence: Expected application port: 5000.
-  Evidence: Nginx route coverage is incomplete.
-  Evidence: Candidate domains: api.example.test.
-[SKIP] COV001 Nginx route coverage is partial
-  Evidence: An Nginx include outside the configuration directory was skipped.
-[PASS] DEP003 api.example.test — configured upstream is reachable
-  Evidence: Nginx configuration on disk (/etc/nginx/conf.d/api.conf:6) points / to 127.0.0.1:5000.
-  Evidence: A TCP connection to 127.0.0.1:5000 succeeded.
-[PASS] DEP007 Expected port 5000 is reachable on IPv4 loopback
-  Evidence: TCP probe to 127.0.0.1:5000: reachable.
-  Evidence: TCP probe to [::1]:5000: refused.
-  Evidence: Listener observed at 127.0.0.1:5000 with PID 12345.
-[PASS] DEP006 HTTP health endpoint returned success
-  Evidence: GET http://127.0.0.1:5000/health returned HTTP 200.
+Next check  Check the Nginx proxy rule for your app’s hostname.
 
-Checks: 3 passed, 0 warned, 0 failed, 2 skipped
-Collector coverage: partial
-
-PM2 processes:
-  example-api — observed PID 12345 → 127.0.0.1:5000
+Scan checks  1 passed · 0 failed · 3 skipped · partial coverage
+Details  --verbose   JSON  --json
 ```
+
+Related skips can share one line. The footer counts individual scan checks. Use `--verbose` for diagnostic IDs, paths, process IDs, and probe evidence. Use `--json` for scripts. Set `NO_COLOR=1` to turn off terminal colors.
 
 ### Skipped checks
 

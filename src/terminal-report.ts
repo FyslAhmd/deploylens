@@ -76,7 +76,7 @@ export function formatTerminalReport(report: ScanReport): string {
   return lines.map(cleanOutputText).join("\n");
 }
 
-function findRelatedRouteFailures(report: ScanReport): {
+export function findRelatedRouteFailures(report: ScanReport): {
   refused: Finding;
   mismatch: Finding;
   nextStep?: string;

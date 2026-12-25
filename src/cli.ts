@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { CliUsageError, parseCliArgs } from "./cli-args.js";
+import { formatCompactReport } from "./compact-report.js";
 import { collectLiveFacts } from "./live-collectors.js";
 import { runScan } from "./scan.js";
 import { exitCodes, getScanExitCode } from "./scan-report.js";
@@ -29,6 +30,7 @@ Options:
   --health-path <path>     Choose a local health path such as /health
   --nginx-config-dir <dir>  Read nginx.conf from an alternate absolute directory
   --json                   Print JSON
+  --verbose                Show diagnostic IDs, evidence, and listener details
   -h, --help               Show scan usage
 
 The port form checks an expected application port from 1 through 65535.
@@ -51,10 +53,13 @@ try {
       break;
     }
     case "scan": {
-      const { json, ...input } = command.options;
+      const { json, verbose, ...input } = command.options;
       const facts = await collectLiveFacts(input);
       const report = runScan(input, () => facts);
-      console.log(json ? formatJsonReport(report) : `DeployLens live scan\n\n${formatTerminalReport(report)}`);
+      const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+      const output = json ? formatJsonReport(report)
+        : verbose ? `DeployLens live scan\n\n${formatTerminalReport(report)}` : formatCompactReport(report, color);
+      console.log(output);
       process.exitCode = getScanExitCode(report);
       break;
     }

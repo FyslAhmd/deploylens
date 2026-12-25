@@ -84,7 +84,7 @@ test("a scan with no available collector evidence exits 2", () => {
 
 test("the CLI emits a single live JSON report from another directory", () => {
   const domain = "deploylens-cli-smoke-test.invalid";
-  const result = callCli(["scan", "--domain", domain, "--health-path", "/health", "--json"]);
+  const result = callCli(["scan", "--domain", domain, "--health-path", "/health", "--json", "--verbose"]);
   assert.ok([0, 2].includes(result.status), result.stderr);
   assert.equal(result.stderr, "");
   const report = JSON.parse(result.stdout);
@@ -98,7 +98,11 @@ test("the CLI emits a single live JSON report from another directory", () => {
 });
 
 test("the CLI uses its live heading and the terminal reporter puts failures first", () => {
-  const terminal = callCli(["scan", "--domain", "deploylens-cli-smoke-test.invalid"]);
+  const overview = callCli(["scan"]);
+  assert.ok([0, 1, 2].includes(overview.status));
+  assert.match(overview.stdout, /^DeployLens · Server overview\n\n/u);
+  assert.doesNotMatch(overview.stdout, /\b(?:DEP|COV)\d{3}\b/u);
+  const terminal = callCli(["scan", "--domain", "deploylens-cli-smoke-test.invalid", "--verbose"]);
   assert.ok([0, 2].includes(terminal.status));
   assert.equal(terminal.stderr, "");
   assert.match(terminal.stdout, /^DeployLens live scan\n\n[^\n]+\n\n\[SKIP\] DEP003/);

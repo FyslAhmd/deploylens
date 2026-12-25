@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use a compact terminal report by default and add `--verbose` for the detailed diagnostic report.
+
 ## 0.1.0
 
 First release of the DeployLens CLI for Ubuntu.

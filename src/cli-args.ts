@@ -6,6 +6,7 @@ import type { ScanInput } from "./scan-model.js";
 
 export interface ScanOptions extends ScanInput {
   json: boolean;
+  verbose?: boolean;
 }
 
 type CliCommand =
@@ -21,7 +22,7 @@ export function parseCliArgs(args: string[]): CliCommand {
 
   if (command === undefined) {
     if (values.domain !== undefined || values["health-path"] !== undefined
-      || values["nginx-config-dir"] !== undefined || values.json) {
+      || values["nginx-config-dir"] !== undefined || values.json || values.verbose) {
       throw new CliUsageError("Use scan before scan options such as --domain or --json.");
     }
     return values.version ? { kind: "version" } : { kind: "help", scope: "general" };
@@ -36,6 +37,7 @@ export function parseCliArgs(args: string[]): CliCommand {
   }
 
   const options: ScanOptions = { json: values.json ?? false };
+  if (values.verbose) options.verbose = true;
 
   if (port !== undefined) {
     options.expectedPort = parsePort(port);
@@ -75,6 +77,7 @@ function parseFlags(args: string[]) {
         "health-path": { type: "string" },
         "nginx-config-dir": { type: "string" },
         json: { type: "boolean" },
+        verbose: { type: "boolean" },
       },
     });
   } catch (error) {

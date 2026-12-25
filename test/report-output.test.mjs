@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { formatCompactReport } from "../dist/compact-report.js";
 import { formatJsonReport } from "../dist/report-output.js";
 import { getScanExitCode } from "../dist/scan-report.js";
 import { runScan } from "../dist/scan.js";
@@ -83,10 +84,28 @@ test("terminal and JSON formatters strip control sequences in observed names and
   ]);
   const terminal = formatTerminalReport(report);
   const json = JSON.parse(formatJsonReport(report));
-  for (const value of [terminal, json.observations.pm2[0].name, json.coverage[1].reason, ...json.findings[0].evidence]) {
+  for (const value of [terminal, formatCompactReport(report), json.observations.pm2[0].name, json.coverage[1].reason, ...json.findings[0].evidence]) {
     assert.doesNotMatch(value, /[\u001b\u202E\u009C\t]|fake-window-title/u);
     assert.match(value, /exampleapp/u);
   }
+});
+
+test("compact port report groups skipped Nginx checks and keeps PM2 ownership uncertain", () => {
+  const report = runScan({ expectedPort: 3000 }, () => [
+    { collector: "nginx", status: "skipped", reason: "Unsupported proxy configuration.", facts: [] },
+    { collector: "listeners", status: "ok", facts: [{ endpoint: { address: "*", port: 3000 }, pid: 59864 }] },
+    { collector: "pm2", status: "ok", facts: [{ name: "resu-ag", state: "observed", pid: 59850, listeners: [] }] },
+    { collector: "tcp", status: "ok", facts: [
+      { target: { address: "127.0.0.1", port: 3000 }, outcome: "reachable" },
+      { target: { address: "::1", port: 3000 }, outcome: "reachable" },
+    ] },
+  ]);
+  const output = formatCompactReport(report);
+  assert.match(output, /^DeployLens · Port 3000\n\n✓ TCP +Port 3000 is reachable on IPv4 and IPv6 loopback/mu);
+  assert.equal(output.split("\n").filter((line) => line.startsWith("? Nginx")).length, 1);
+  assert.match(output, /Observed resu-ag\. Ownership of port 3000 is unverified/u);
+  assert.match(output, /1 passed · 0 failed · 3 skipped · partial coverage/u);
+  assert.doesNotMatch(output, /DEP\d|59850|59864|\u001b/u);
 });
 
 test("a usable partial report leads with a summary and an unavailable report exits 2", () => {

@@ -186,16 +186,24 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
         status: 1,
         json: false,
       });
+      assert.match(terminal, /^DeployLens · Port \d+ · api\.example\.test\n\n✓ TCP/u);
+      assert.match(terminal, /✗ Nginx +api\.example\.test points to port \d+ instead of \d+\. The connection was refused\./u);
+      assert.match(terminal, /Next check +Verify whether the on-disk Nginx route/u);
+      assert.doesNotMatch(terminal, /DEP00|nginx\.conf|PID/u);
+      const verbose = await scan([...expected(appPort), "--verbose"], {
+        status: 1,
+        json: false,
+      });
       assert.match(
-        terminal,
+        verbose,
         /^DeployLens live scan\n\n\[FAIL\] DEP003 \+ DEP001 .*\n  Next step: Verify whether the on-disk Nginx route/u,
       );
       assert.match(
-        terminal,
+        verbose,
         new RegExp(`127\\.0\\.0\\.1:${unusedPort} was refused`, "u"),
       );
-      assert.ok(terminal.includes(`Nginx configuration directory: ${work}`));
-      await saveExerciseReport("wrong-port", appPort, terminal);
+      assert.ok(verbose.includes(`Nginx configuration directory: ${work}`));
+      await saveExerciseReport("wrong-port", appPort, verbose);
     },
   );
 
@@ -215,7 +223,7 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
         ).outcome,
         "refused",
       );
-      const terminal = await scan(expected(stoppedPort), { status: 1, json: false });
+      const terminal = await scan([...expected(stoppedPort), "--verbose"], { status: 1, json: false });
       assert.match(
         terminal,
         /^DeployLens live scan\n\n\[FAIL\] DEP003 [^\n]+\n  Next step: Check whether the intended service/u,
