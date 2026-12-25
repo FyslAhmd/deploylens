@@ -33,6 +33,12 @@ If your Nginx configuration is outside `/etc/nginx`, use `--nginx-config-dir /ab
 | Nginx points to port 5000 but the app has stopped | The upstream is unreachable even though the configured port matches the expected port. |
 | The scanner cannot read a config or verify process ownership | The report explains the missing evidence and still shows the observations it could collect. |
 
+## First release scope
+
+- Nginx checks cover exact hostnames with a simple root `location /` and a literal HTTP proxy target on `127.0.0.1` or `::1` with an explicit port. Named upstream pools, variable targets, and routes that depend on rewrites or regex locations can leave route coverage incomplete. The scanner reads configuration on disk and cannot verify whether Nginx loaded the latest edit.
+- TCP results describe local reachability. The optional HTTP health check requests a path directly on the reachable loopback endpoint. Public URLs, DNS, TLS, firewall reachability, and container networking are outside the first release scope.
+- Process associations require evidence from the current user's supported PM2 PID layout and the Linux listener inventory. Restricted process visibility and other process managers can leave ownership unverified.
+
 ## Report behavior
 
 The report uses `schemaVersion: 1` independently of the npm package version. JSON includes the scan input, collector coverage, normalized observations, findings, and counts by finding status. An expected-port probe can succeed even when an Nginx comparison is skipped due to incomplete route coverage.

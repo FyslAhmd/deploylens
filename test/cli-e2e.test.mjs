@@ -15,6 +15,7 @@ const cli = process.env.DEPLOYLENS_TEST_CLI
   ? resolve(process.env.DEPLOYLENS_TEST_CLI)
   : fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const useNginx = process.env.DEPLOYLENS_LAB_NGINX === "1";
+const exerciseDir = process.env.DEPLOYLENS_EXERCISE_DIR;
 const labSite = "api.example.test";
 const otherSite = "second.example.test";
 
@@ -187,13 +188,14 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
       });
       assert.match(
         terminal,
-        /^DeployLens live scan\n\n\[FAIL\] DEP003 \+ DEP001 .*\n  Next step:/u,
+        /^DeployLens live scan\n\n\[FAIL\] DEP003 \+ DEP001 .*\n  Next step: Verify whether the on-disk Nginx route/u,
       );
       assert.match(
         terminal,
         new RegExp(`127\\.0\\.0\\.1:${unusedPort} was refused`, "u"),
       );
       assert.ok(terminal.includes(`Nginx configuration directory: ${work}`));
+      await saveExerciseReport("wrong-port", appPort, terminal);
     },
   );
 
@@ -213,6 +215,12 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
         ).outcome,
         "refused",
       );
+      const terminal = await scan(expected(stoppedPort), { status: 1, json: false });
+      assert.match(
+        terminal,
+        /^DeployLens live scan\n\n\[FAIL\] DEP003 [^\n]+\n  Next step: Check whether the intended service/u,
+      );
+      await saveExerciseReport("stopped-app", stoppedPort, terminal);
     },
   );
 
@@ -324,6 +332,12 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
     assert.match(result.stderr, /1 through 65535/u);
   });
 });
+
+async function saveExerciseReport(scenario, port, terminal) {
+  if (exerciseDir) {
+    await writeFile(join(exerciseDir, `${scenario}.json`), JSON.stringify({ port, terminal }), { mode: 0o600 });
+  }
+}
 
 async function bind(server) {
   server.listen(0, "127.0.0.1");
