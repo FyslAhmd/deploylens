@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { isLocalHealthPath } from "./health-path.js";
 import { normalizeHostname } from "./hostname.js";
@@ -19,8 +20,9 @@ export function parseCliArgs(args: string[]): CliCommand {
   const [command, subject, port] = positionals;
 
   if (command === undefined) {
-    if (values.domain !== undefined || values["health-path"] !== undefined || values.json) {
-      throw new CliUsageError("Use scan before --domain, --health-path, or --json.");
+    if (values.domain !== undefined || values["health-path"] !== undefined
+      || values["nginx-config-dir"] !== undefined || values.json) {
+      throw new CliUsageError("Use scan before scan options such as --domain or --json.");
     }
     return values.version ? { kind: "version" } : { kind: "help", scope: "general" };
   }
@@ -44,6 +46,13 @@ export function parseCliArgs(args: string[]): CliCommand {
   if (values["health-path"] !== undefined) {
     options.healthPath = parseHealthPath(values["health-path"]);
   }
+  if (values["nginx-config-dir"] !== undefined) {
+    const configDir = values["nginx-config-dir"];
+    if (!isAbsolute(configDir) || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(configDir)) {
+      throw new CliUsageError("--nginx-config-dir requires an absolute local directory path.");
+    }
+    options.nginxConfigDir = configDir;
+  }
 
   if (values.help) {
     return { kind: "help", scope: "scan" };
@@ -64,6 +73,7 @@ function parseFlags(args: string[]) {
         version: { type: "boolean", short: "v" },
         domain: { type: "string" },
         "health-path": { type: "string" },
+        "nginx-config-dir": { type: "string" },
         json: { type: "boolean" },
       },
     });

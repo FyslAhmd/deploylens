@@ -25,10 +25,11 @@ const scanHelp = `Usage:
   deploylens scan port <port> [options]
 
 Options:
-  --domain <hostname>     Focus on an exact Nginx hostname
-  --health-path <path>    Choose a local health path such as /health
-  --json                 Print JSON
-  -h, --help             Show scan usage
+  --domain <hostname>      Focus on an exact Nginx hostname
+  --health-path <path>     Choose a local health path such as /health
+  --nginx-config-dir <dir>  Read nginx.conf from an alternate absolute directory
+  --json                   Print JSON
+  -h, --help               Show scan usage
 
 The port form checks an expected application port from 1 through 65535.
 Run on your Ubuntu VPS to inspect the local deployment.`;

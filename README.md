@@ -14,6 +14,8 @@ deploylens scan --domain api.example.test --health-path /health --json
 
 `scan` checks supported local services and routes. `scan port 5000` runs the same checks and adds IPv4 and IPv6 loopback probes for the expected port. `--domain` focuses the output on one exact Nginx hostname, and `--health-path` opts into a local HTTP check. Run as the user who owns the PM2 app to see its process and listener association. Scans leave service configuration as-is.
 
+If your Nginx configuration is outside `/etc/nginx`, use `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`. DeployLens reads routes from that directory and reports the resulting on-disk configuration.
+
 ## Day 1 setup
 
 - **Git workspace:** This directory is the project repository. The SSH remote is `git@github.com:FyslAhmd/deploylens.git`.

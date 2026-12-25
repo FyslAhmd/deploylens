@@ -10,14 +10,14 @@ type Pm2Result = Extract<CollectorResult, { collector: "pm2" }>;
 type ProbeResult = Extract<CollectorResult, { collector: "tcp" | "http" }>;
 
 interface LiveCollectors {
-  nginx: () => Promise<NginxResult>;
+  nginx: (configDir?: string) => Promise<NginxResult>;
   listeners: () => Promise<ListenerResult>;
   pm2: (readListeners: () => Promise<ListenerResult>) => Promise<Pm2Result>;
   probes: (input: ScanInput, routes: readonly NginxRoute[]) => Promise<readonly ProbeResult[]>;
 }
 
 const liveCollectors: LiveCollectors = {
-  nginx: collectNginxRoutes,
+  nginx: (configDir) => collectNginxRoutes({ configDir }),
   listeners: collectTcpListeners,
   pm2: (collectListeners) => collectPm2Processes({ collectListeners }),
   probes: collectNetworkProbes,
@@ -27,7 +27,7 @@ export async function collectLiveFacts(
   input: ScanInput,
   collectors: LiveCollectors = liveCollectors,
 ): Promise<readonly CollectorResult[]> {
-  const nginx = withFallback(collectors.nginx, {
+  const nginx = withFallback(() => collectors.nginx(input.nginxConfigDir), {
     collector: "nginx", status: "skipped", reason: "Nginx route collection failed.", facts: [],
   });
 
