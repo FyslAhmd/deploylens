@@ -6,7 +6,7 @@ DeployLens is a read-only CLI for troubleshooting deployments on Ubuntu. Run it 
 
 - **Ubuntu and Node.js.** The first release targets Ubuntu 22.04 LTS or newer with Node.js 22 or 24. The live lab was verified on Ubuntu 26.04.1 LTS with Node.js 22.24.0, npm 12.2.3, and Nginx 1.28.3. The local test suite also ran on macOS with Node.js 24.20.0.
 - **Listener inventory.** Ubuntu's `ss` command comes from `iproute2`. Restricted visibility can hide listener PIDs.
-- **Nginx and PM2.** These are optional collectors. The verified lab uses a simple Nginx reverse proxy and a same-user PM2 app in fork mode. The PM2 collector tests also use a PM2 7.0.0 fixture. Run as the Unix user that owns the PM2 app to see its process association when the listener PID is visible. PM2 verification uses `ps` from `procps`.
+- **Nginx and PM2.** These are optional collectors. The verified lab uses a simple Nginx reverse proxy and a same-user PM2 7.1.4 app in fork mode. Run as the Unix user that owns the PM2 app to see its process association when the listener PID is visible. PM2 verification uses `ps` from `procps`.
 
 ## Quick start
 
