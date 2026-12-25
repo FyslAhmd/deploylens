@@ -1,31 +1,37 @@
 import { formatEndpoint } from "./endpoint-format.js";
-import type { FindingStatus, ScanReport } from "./scan-model.js";
-
-const priority: Record<FindingStatus, number> = { fail: 0, warn: 1, skip: 2, pass: 3 };
+import { endpointKey } from "./endpoint-identity.js";
+import { cleanOutputText, rankFindings } from "./report-output.js";
+import type { Finding, NginxRoute, ScanReport } from "./scan-model.js";
 
 export function formatTerminalReport(report: ScanReport): string {
-  const findings = [...report.findings].sort((left, right) => priority[left.status] - priority[right.status]);
+  const findings = rankFindings(report.findings);
   const lines: string[] = [];
-
-  for (const finding of findings) {
-    lines.push(`[${finding.status.toUpperCase()}] ${finding.id} ${finding.title}`);
-    for (const evidence of finding.evidence) {
-      lines.push(`  Evidence: ${evidence}`);
-    }
-    if (finding.nextStep) {
-      lines.push(`  Next step: ${finding.nextStep}`);
-    }
-    lines.push("");
+  const { coverage, counts } = report.summary;
+  if (counts.fail === 0 && counts.warn === 0) {
+    const summary = counts.pass === 1 ? "1 check passed." : `${counts.pass} checks passed.`;
+    lines.push(coverage === "unavailable"
+      ? "No usable evidence was collected."
+      : `${summary} Collector coverage is ${coverage}.`, "");
   }
 
-  const { coverage, counts } = report.summary;
+  const related = findRelatedRouteFailures(report);
+  if (related) {
+    const { refused, mismatch, nextStep } = related;
+    appendFinding(lines, refused, [mismatch], nextStep);
+  }
+
+  for (const finding of findings) {
+    if (finding === related?.refused || finding === related?.mismatch) continue;
+    appendFinding(lines, finding, [], finding.nextStep);
+  }
+
   lines.push(`Checks: ${counts.pass} passed, ${counts.warn} warned, ${counts.fail} failed, ${counts.skip} skipped`);
   lines.push(`Collector coverage: ${coverage}`);
   for (const item of report.coverage) {
-    const reason = item.status === "ok" ? "" : ` — ${item.reason}`;
-    lines.push(`  ${item.collector}: ${item.status}${reason}`);
+    lines.push(`  ${item.collector}: ${item.status}`);
   }
   lines.push(`Scope: ${report.input.domain ?? "all observed sites"}`);
+  lines.push("Probe source: local loopback");
   if (report.input.expectedPort !== undefined) {
     lines.push(`Expected application port: ${report.input.expectedPort}`);
   }
@@ -64,5 +70,44 @@ export function formatTerminalReport(report: ScanReport): string {
     }
   }
 
-  return lines.join("\n");
+  return lines.map(cleanOutputText).join("\n");
+}
+
+function findRelatedRouteFailures(report: ScanReport): {
+  refused: Finding;
+  mismatch: Finding;
+  nextStep?: string;
+} | undefined {
+  const mismatch = report.findings.find((finding) => finding.id === "DEP001" && finding.status === "fail");
+  const route = mismatch?.route;
+  if (!mismatch || !route) return undefined;
+  const refused = report.findings.find((finding) =>
+    finding.id === "DEP003" && finding.status === "fail" && finding.route && sameRoute(route, finding.route),
+  );
+  if (!refused) return undefined;
+
+  const canReachExpected = report.observations.tcp.some(({ target, outcome }) =>
+    outcome === "reachable" && target.address === route.upstream.address && target.port === report.input.expectedPort,
+  );
+  return {
+    refused,
+    mismatch,
+    nextStep: canReachExpected ? mismatch.nextStep ?? refused.nextStep : refused.nextStep ?? mismatch.nextStep,
+  };
+}
+
+function sameRoute(left: NginxRoute, right: NginxRoute): boolean {
+  return left.domain === right.domain && left.location === right.location
+    && endpointKey(left.upstream) === endpointKey(right.upstream)
+    && left.source.file === right.source.file && left.source.line === right.source.line;
+}
+
+function appendFinding(lines: string[], lead: Finding, related: readonly Finding[], nextStep?: string): void {
+  const ids = [lead.id, ...related.map(({ id }) => id)].join(" + ");
+  lines.push(`[${lead.status.toUpperCase()}] ${ids} ${lead.title}`);
+  if (nextStep) lines.push(`  Next step: ${nextStep}`);
+  for (const evidence of new Set([...lead.evidence, ...related.flatMap((finding) => finding.evidence)])) {
+    lines.push(`  Evidence: ${evidence}`);
+  }
+  lines.push("");
 }

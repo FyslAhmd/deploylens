@@ -42,6 +42,7 @@ export function createScanReport(
 
   return {
     schemaVersion: 1,
+    probeSource: "local-loopback",
     input: { expectedPort, domain, healthPath },
     coverage,
     observations,

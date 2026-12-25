@@ -79,6 +79,7 @@ export interface Finding {
   title: string;
   evidence: readonly string[];
   nextStep?: string;
+  route?: NginxRoute;
 }
 
 export interface ScanObservations {
@@ -118,6 +119,7 @@ export interface DeploymentTopology {
 
 export interface ScanReport {
   schemaVersion: 1;
+  probeSource: "local-loopback";
   input: ScanInput;
   coverage: readonly CollectorCoverage[];
   observations: ScanObservations;

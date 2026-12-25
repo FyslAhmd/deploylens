@@ -95,6 +95,7 @@ function checkUpstream(route: NginxRoute, probe: TcpProbeResult | undefined): Fi
       return {
         id: "DEP003",
         status: "pass",
+        route,
         title: `${route.domain} — configured upstream is reachable`,
         evidence: [...evidence, `A TCP connection to ${target} succeeded.`],
       };
@@ -102,22 +103,25 @@ function checkUpstream(route: NginxRoute, probe: TcpProbeResult | undefined): Fi
       return {
         id: "DEP003",
         status: "fail",
+        route,
         title: `${route.domain} — configured upstream refused the connection`,
         evidence: [...evidence, `The TCP connection to ${target} was refused.`],
-        nextStep: "Verify that the intended application is listening at the configured address and port.",
+        nextStep: `Check whether the intended service for ${route.domain} is listening at ${target}.`,
       };
     case "timeout":
       return {
         id: "DEP003",
         status: "warn",
+        route,
         title: `${route.domain} — upstream reachability is uncertain`,
         evidence: [...evidence, `The TCP connection to ${target} timed out.`],
-        nextStep: "Retry the probe and check whether the upstream is accepting connections.",
+        nextStep: `Retry a local TCP connection to ${target} and check whether the upstream is accepting connections.`,
       };
     default:
       return {
         id: "DEP003",
         status: "skip",
+        route,
         title: `${route.domain} — upstream reachability could not be checked`,
         evidence: [...evidence, probe?.outcome === "unknown" && probe.reason === "address-family-unavailable"
           ? `The address family for ${target} is unavailable.`
@@ -152,7 +156,8 @@ function checkExpectedPort(
 
   const { route } = comparison;
   const evidence = [describeRoute(route), `Expected application port: ${expectedPort}.`];
-  const key = endpointKey({ address: route.upstream.address, port: expectedPort });
+  const expectedTarget = { address: route.upstream.address, port: expectedPort };
+  const key = endpointKey(expectedTarget);
   const listener = endpoints.get(key)?.listeners.find(({ match }) => match === "exact")?.bind;
   if (listener) {
     evidence.push(`A TCP listener was observed at ${formatEndpoint(listener.endpoint)}.`);
@@ -162,20 +167,25 @@ function checkExpectedPort(
     return {
       id: "DEP001",
       status: "pass",
+      route,
       title: `${route.domain} — configured port matches the expected port`,
       evidence,
     };
   }
-  if (endpoints.get(endpointKey(route.upstream))?.tcp?.outcome === "reachable"
-    && endpoints.get(key)?.tcp?.outcome === "reachable") {
-    evidence.push("TCP connections succeeded on both the configured and expected ports.");
+  if (endpoints.get(key)?.tcp?.outcome === "reachable") {
+    if (endpoints.get(endpointKey(route.upstream))?.tcp?.outcome === "reachable") {
+      evidence.push("TCP connections succeeded on both the configured and expected ports.");
+    } else {
+      evidence.push(`A TCP connection to the expected endpoint ${formatEndpoint(expectedTarget)} succeeded.`);
+    }
   }
   return {
     id: "DEP001",
     status: "fail",
+    route,
     title: `${route.domain} — configured port differs from the expected port`,
     evidence,
-    nextStep: `Verify whether this Nginx route should target port ${expectedPort}.`,
+    nextStep: `Verify whether the on-disk Nginx route for ${route.domain} should target ${formatEndpoint(expectedTarget)}.`,
   };
 }
 

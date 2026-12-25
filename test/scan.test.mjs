@@ -90,6 +90,7 @@ test("the CLI emits a single live JSON report from another directory", () => {
   const report = JSON.parse(result.stdout);
   assert.equal(report.mode, "live");
   assert.equal(report.schemaVersion, 1);
+  assert.equal(report.probeSource, "local-loopback");
   assert.deepEqual(report.input, { domain, healthPath: "/health" });
   assert.deepEqual(report.coverage.map(({ collector }) => collector), ["nginx", "listeners", "pm2", "tcp", "http"]);
   assert.deepEqual(report.observations, { routes: [], listeners: [], pm2: [], tcp: [], http: [] });
@@ -100,7 +101,7 @@ test("the CLI uses its live heading and the terminal reporter puts failures firs
   const terminal = callCli(["scan", "--domain", "deploylens-cli-smoke-test.invalid"]);
   assert.ok([0, 2].includes(terminal.status));
   assert.equal(terminal.stderr, "");
-  assert.match(terminal.stdout, /^DeployLens live scan\n\n\[SKIP\] DEP003/);
+  assert.match(terminal.stdout, /^DeployLens live scan\n\n[^\n]+\n\n\[SKIP\] DEP003/);
   const report = runScan({ expectedPort: 5000 }, () => loadFixture("wrong-port"));
   const pass = { id: "EXAMPLE-1", status: "pass", title: "Passed", evidence: [] };
   const formatted = formatTerminalReport({ ...report, findings: [pass, ...report.findings] });
@@ -113,4 +114,18 @@ test("invalid CLI usage writes stderr without writing JSON", () => {
   assert.equal(result.status, 2);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /1 through 65535/);
+});
+
+test("CLI errors do not echo arbitrary argument text or print a JSON report", () => {
+  for (const [args, message] of [
+    [["scan", "--secret=private-marker", "--json"], /Unknown option/u],
+    [["private-marker", "--json"], /Unknown command/u],
+    [["scan", "--domain", "--json"], /missing a value or has an invalid value/u],
+  ]) {
+    const result = callCli(args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, message);
+    assert.doesNotMatch(result.stderr, /private-marker/u);
+  }
 });
