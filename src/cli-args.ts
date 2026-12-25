@@ -12,34 +12,25 @@ type CliCommand =
   | { kind: "version" }
   | { kind: "scan"; options: ScanOptions };
 
-export function parseCliArgs(args: string[]): CliCommand {
-  const { positionals, values } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-      domain: { type: "string" },
-      "health-path": { type: "string" },
-      json: { type: "boolean" },
-    },
-  });
+export class CliUsageError extends Error {}
 
+export function parseCliArgs(args: string[]): CliCommand {
+  const { positionals, values } = parseFlags(args);
   const [command, subject, port] = positionals;
 
   if (command === undefined) {
     if (values.domain !== undefined || values["health-path"] !== undefined || values.json) {
-      throw new Error("Use scan before --domain, --health-path, or --json.");
+      throw new CliUsageError("Use scan before --domain, --health-path, or --json.");
     }
     return values.version ? { kind: "version" } : { kind: "help", scope: "general" };
   }
 
   if (command !== "scan") {
-    throw new Error(`Unknown command ${JSON.stringify(command)}. Run deploylens --help.`);
+    throw new CliUsageError("Unknown command. Run deploylens --help.");
   }
 
   if (positionals.length > 1 && (subject !== "port" || positionals.length !== 3)) {
-    throw new Error("Use deploylens scan or deploylens scan port <port>.");
+    throw new CliUsageError("Use deploylens scan or deploylens scan port <port>.");
   }
 
   const options: ScanOptions = { json: values.json ?? false };
@@ -63,10 +54,35 @@ export function parseCliArgs(args: string[]): CliCommand {
   return { kind: "scan", options };
 }
 
+function parseFlags(args: string[]) {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "v" },
+        domain: { type: "string" },
+        "health-path": { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+      throw new CliUsageError("Unknown option. Run deploylens scan --help.");
+    }
+    if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+      throw new CliUsageError("An option is missing a value or has an invalid value. Run deploylens scan --help.");
+    }
+    throw error;
+  }
+}
+
 function parsePort(value: string): number {
   const port = Number(value);
   if (value.length === 0 || /\D/u.test(value) || port < 1 || port > 65535) {
-    throw new Error("Expected a decimal port number from 1 through 65535.");
+    throw new CliUsageError("Expected a decimal port number from 1 through 65535.");
   }
   return port;
 }
@@ -74,14 +90,14 @@ function parsePort(value: string): number {
 function parseDomain(value: string): string {
   const hostname = normalizeHostname(value);
   if (hostname === undefined) {
-    throw new Error("--domain requires an exact hostname such as api.example.test.");
+    throw new CliUsageError("--domain requires an exact hostname such as api.example.test.");
   }
   return hostname;
 }
 
 function parseHealthPath(value: string): string {
   if (!isLocalHealthPath(value)) {
-    throw new Error("--health-path requires a local path such as /health, without a query or fragment.");
+    throw new CliUsageError("--health-path requires a local path such as /health, without a query or fragment.");
   }
   return value;
 }

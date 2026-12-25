@@ -41,6 +41,8 @@ Collector coverage describes how much the scanner could inspect. An `ok` listene
 
 The diagnostic IDs distinguish the configured port comparison (`DEP001`), configured upstream reachability (`DEP003`), HTTP health response (`DEP006`), and expected-port reachability (`DEP007`). The expected-port check requires a complete listener inventory and refusals from all applicable loopback probes before it reports a missing listener. Coverage findings (`COV001`–`COV005`) explain what each collector could only partially check or had to skip.
 
+The terminal groups a confirmed port mismatch and refused connection when they refer to the same on-disk route. The next step appears with the first actionable finding. JSON retains each diagnostic record and identifies the probe source as `local-loopback`.
+
 | Finding status | Example |
 | --- | --- |
 | `pass` | A TCP connection to the configured upstream succeeded. |

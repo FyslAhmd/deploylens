@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
 import { readFileSync } from "node:fs";
-import { parseCliArgs } from "./cli-args.js";
+import { CliUsageError, parseCliArgs } from "./cli-args.js";
 import { collectLiveFacts } from "./live-collectors.js";
 import { runScan } from "./scan.js";
 import { exitCodes, getScanExitCode } from "./scan-report.js";
+import { cleanOutputText, formatJsonReport } from "./report-output.js";
 import { formatTerminalReport } from "./terminal-report.js";
 
 const generalHelp = `DeployLens — local deployment diagnostics
@@ -45,21 +46,20 @@ try {
       if (typeof version !== "string") {
         throw new Error("The package version is missing from package.json.");
       }
-      console.log(version);
+      console.log(cleanOutputText(version));
       break;
     }
     case "scan": {
       const { json, ...input } = command.options;
       const facts = await collectLiveFacts(input);
       const report = runScan(input, () => facts);
-      console.log(json
-        ? JSON.stringify({ mode: "live", ...report }, null, 2)
-        : `DeployLens live scan\n\n${formatTerminalReport(report)}`);
+      console.log(json ? formatJsonReport(report) : `DeployLens live scan\n\n${formatTerminalReport(report)}`);
       process.exitCode = getScanExitCode(report);
       break;
     }
   }
 } catch (error) {
-  console.error(`DeployLens: ${error instanceof Error ? error.message : String(error)}`);
+  const message = error instanceof CliUsageError ? error.message : "Could not complete the command.";
+  console.error(`DeployLens: ${message}`);
   process.exitCode = exitCodes.invalidUsage;
 }

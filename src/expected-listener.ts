@@ -36,11 +36,7 @@ export function checkExpectedListener(
         : `Listener observed at ${formatEndpoint(endpoint)} with PID ${pid}.`,
     );
   }
-  if (binds.length) {
-    evidence.push(
-      "These observations do not establish which process the user intended to run.",
-    );
-  } else if (inventory?.status === "ok") {
+  if (binds.length === 0 && inventory?.status === "ok") {
     evidence.push(
       `The local network namespace listener inventory shows no TCP bind on port ${port}.`,
     );
