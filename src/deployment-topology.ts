@@ -1,4 +1,5 @@
 import { endpointKey, loopbackTargets, matchListener } from "./endpoint-identity.js";
+import { nginxProxyGroup } from "./scan-model.js";
 import type {
   DeploymentTopology,
   EndpointEvidence,
@@ -74,7 +75,8 @@ function selectExpectedPort(
   completeRoutingCoverage: boolean,
 ): ExpectedPortScope {
   let comparison: ExpectedPortScope["comparison"];
-  if (routes.length > 1) comparison = { status: "skipped", reason: "ambiguous-routes" };
+  const distinct = new Set(routes.map((route, index) => route[nginxProxyGroup] ?? index));
+  if (distinct.size > 1) comparison = { status: "skipped", reason: "ambiguous-routes" };
   else if (!completeRoutingCoverage) comparison = { status: "skipped", reason: "incomplete-routing-coverage" };
   else if (!routes.length) comparison = { status: "skipped", reason: "no-route" };
   else comparison = { status: "selected", route: routes[0] };

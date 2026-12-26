@@ -1,9 +1,11 @@
 import { constants } from "node:fs";
 import { open, opendir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { runCommand, type CommandRunner } from "./command-runner.js";
 import { parseNginxSyntax, type NginxDirective } from "./nginx-syntax.js";
 
-type Scope = "main" | "http" | "server" | "location";
+type Scope = "main" | "http" | "server" | "location" | "upstream";
+type Config = { directives: NginxDirective[]; limitations: Set<string> };
 
 const maxFiles = 128;
 const maxIncludes = 128;
@@ -14,10 +16,44 @@ const maxDirectoryEntries = 2048;
 
 class ConfigLimit extends Error {}
 
-export async function loadNginxConfig(configDir: string): Promise<{
-  directives: NginxDirective[];
-  limitations: Set<string>;
-}> {
+export async function discoverNginxConfig(configDir?: string, run: CommandRunner = runCommand): Promise<Config> {
+  if (configDir !== undefined) return loadNginxConfig(configDir);
+
+  const result = await run("/usr/sbin/nginx", ["-T", "-e", "stderr"]);
+  if (result.ok) {
+    const snapshot = parseDump(result.stdout);
+    if (snapshot) return loadNginxConfig(dirname(snapshot.main), snapshot);
+  }
+
+  const fallback = await loadNginxConfig("/etc/nginx");
+  if (result.ok || (result.reason !== "not-found" && result.reason !== "permission-denied")) {
+    fallback.limitations.add("Nginx could not provide a validated configuration dump. The on-disk reader was used.");
+  } else if (fallback.limitations.size) {
+    fallback.limitations.add(result.reason === "permission-denied"
+      ? "Permission denied while asking Nginx to read its configuration."
+      : "The system Nginx binary was unavailable.");
+  }
+  return fallback;
+}
+
+interface ConfigDump {
+  main: string;
+  files: Map<string, string>;
+}
+
+function parseDump(stdout: string): ConfigDump | undefined {
+  const matches = [...stdout.matchAll(/^# configuration file (\/[^\r\n]+):\r?\n/gmu)];
+  if (!matches.length || matches[0].index !== 0 || matches.length > maxFiles) return undefined;
+  const files = new Map<string, string>();
+  for (const [index, match] of matches.entries()) {
+    const path = resolve(match[1]);
+    if (files.has(path)) return undefined;
+    files.set(path, stdout.slice(match.index + match[0].length, matches[index + 1]?.index));
+  }
+  return { main: resolve(matches[0][1]), files };
+}
+
+export async function loadNginxConfig(configDir: string, dump?: ConfigDump): Promise<Config> {
   const limitations = new Set<string>();
   const root = resolve(configDir);
   let realRoot: string;
@@ -27,8 +63,8 @@ export async function loadNginxConfig(configDir: string): Promise<{
   let entriesRead = 0;
 
   try {
-    realRoot = await realpath(root);
-    const directives = await loadFile(join(root, "nginx.conf"), "main", []);
+    if (!dump) realRoot = await realpath(root);
+    const directives = await loadFile(dump?.main ?? join(root, "nginx.conf"), "main", []);
     return { directives, limitations };
   } catch (error) {
     limitations.add(describeError(error, "root config"));
@@ -39,7 +75,7 @@ export async function loadNginxConfig(configDir: string): Promise<{
     if (++fileCount > maxFiles || ancestors.length > maxIncludeDepth) {
       throw new ConfigLimit("Nginx configuration file or include depth limit reached.");
     }
-    const canonicalPath = await resolveInsideRoot(path);
+    const canonicalPath = dump ? path : await resolveInsideRoot(path);
     if (ancestors.includes(canonicalPath)) {
       throw new ConfigLimit("An Nginx include cycle was detected.");
     }
@@ -48,10 +84,14 @@ export async function loadNginxConfig(configDir: string): Promise<{
     if (limit === 0) {
       throw new ConfigLimit("Nginx configuration size limit reached.");
     }
-    const content = await readBoundedFile(canonicalPath, limit);
-    remainingBytes -= content.length;
+    const dumped = dump?.files.get(canonicalPath);
+    if (dump && dumped === undefined) throw new ConfigLimit("An included file was missing from the Nginx dump.");
+    const content = dumped ?? (await readBoundedFile(canonicalPath, limit)).toString("utf8");
+    const bytes = Buffer.byteLength(content);
+    if (bytes > limit) throw new ConfigLimit("Nginx configuration size limit reached.");
+    remainingBytes -= bytes;
     const sourcePath = path.replace(/[\u0000-\u001f\u007f-\u009f]/gu, "?");
-    const nodes = parseNginxSyntax(content.toString("utf8"), sourcePath);
+    const nodes = parseNginxSyntax(content, sourcePath);
     return expandIncludes(nodes, scope, [...ancestors, canonicalPath]);
   }
 
@@ -85,13 +125,13 @@ export async function loadNginxConfig(configDir: string): Promise<{
               expanded.push(included);
             }
           } catch (error) {
-            limitations.add(describeError(error, "included config"));
+            limitations.add(`${describeError(error, "included config")} (${node.source.file}:${node.source.line})`);
             // Keep a marker in the affected context so its route cannot be assumed complete.
             expanded.push(node);
           }
         }
       } catch (error) {
-        limitations.add(describeError(error, "include"));
+        limitations.add(`${describeError(error, "include")} (${node.source.file}:${node.source.line})`);
         expanded.push(node);
       }
     }
@@ -104,7 +144,7 @@ export async function loadNginxConfig(configDir: string): Promise<{
     }
     // Relative includes are relative to the main configuration directory.
     const path = resolve(root, pattern);
-    if (!isWithin(root, path)) {
+    if (!dump && !isWithin(root, path)) {
       throw new ConfigLimit("An Nginx include outside the configuration directory was skipped.");
     }
     if (!/[*?]/u.test(path)) return [path];
@@ -123,6 +163,10 @@ export async function loadNginxConfig(configDir: string): Promise<{
       "u",
     );
 
+    if (dump) {
+      return [...dump.files.keys()].filter((file) => dirname(file) === dir
+        && (!basename(file).startsWith(".") || name.startsWith(".")) && filenamePattern.test(basename(file)));
+    }
     const matches: string[] = [];
     const directory = await opendir(await resolveInsideRoot(dir));
     for await (const entry of directory) {
@@ -150,6 +194,7 @@ export async function loadNginxConfig(configDir: string): Promise<{
 function routingScope(scope: Scope, node: NginxDirective): Scope | undefined {
   if (scope === "main" && node.name === "http") return "http";
   if (scope === "http" && node.name === "server") return "server";
+  if (scope === "http" && node.name === "upstream") return "upstream";
   if (scope === "server" && node.name === "location" && node.args.length === 1 && node.args[0] === "/") {
     return "location";
   }

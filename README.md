@@ -34,7 +34,7 @@ deploylens scan port 5000 --domain api.example.test --health-path /health
 deploylens scan port 5000 --domain api.example.test --health-path /health --json > report.json
 ```
 
-The default configuration directory is `/etc/nginx`. If you use a different layout, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
+DeployLens automatically asks the system Nginx binary for its validated on-disk configuration with `nginx -T`. It uses the dumped files to follow includes, including files outside `/etc/nginx`. If the dump is unavailable, DeployLens falls back to reading `/etc/nginx`. To select a different directory for the file reader, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
 
 ## Read the report
 
@@ -79,7 +79,7 @@ JSON uses `schemaVersion: 1` and `probeSource: "local-loopback"`. Use `coverage`
 
 ## Scope and limits
 
-- Supported Nginx routes use an exact hostname and a simple root `location /` that proxies to `http://127.0.0.1:<port>` or `http://[::1]:<port>`. Named upstream pools, variable targets, rewrites, and regex locations can leave coverage incomplete. Nginx observations describe the files on disk. A running worker may still be using a previous configuration.
+- Supported Nginx routes use an exact hostname and a simple root `location /` with a direct HTTP loopback target or a named upstream with one literal loopback member. An HTTP redirect and an HTTPS proxy for the same hostname can coexist on different listeners. Upstream pools with multiple members, variable targets, rewrites, and regex locations can leave coverage incomplete. A domain scan can verify a supported site even if a separate site uses unsupported routing. An unresolved include can still leave coverage incomplete. Nginx observations describe the files on disk. A running worker may still be using a previous configuration.
 - TCP and opt-in HTTP probes use loopback, share a five-second budget, and run up to four at a time. A scan probes at most 32 distinct loopback endpoints, with the expected port first when supplied. Public URLs, DNS, TLS, firewall reachability, and container networking are outside the first release scope.
 - Process associations use the current user's supported PM2 PID layout and a matching listener PID. A limited socket inventory can leave ownership unverified. Other process managers are outside the first release scope.
 

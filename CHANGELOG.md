@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Discover Nginx routes automatically from `nginx -T`, including external includes and separate HTTP and HTTPS server blocks for the same hostname.
+- Resolve named upstreams with one literal loopback member and report Nginx coverage for the requested hostname.
 - Use a compact terminal report by default and add `--verbose` for the detailed diagnostic report.
 
 ## 0.1.0
