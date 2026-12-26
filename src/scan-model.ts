@@ -10,7 +10,10 @@ export interface TcpEndpoint {
   port: number;
 }
 
+export const nginxProxyGroup = Symbol("nginxProxyGroup");
+
 export interface NginxRoute {
+  [nginxProxyGroup]?: object;
   domain: string;
   location: string;
   upstream: TcpEndpoint;

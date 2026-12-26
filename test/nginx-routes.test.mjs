@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { collectNginxRoutes } from "../dist/nginx-routes.js";
+import { runScan } from "../dist/scan.js";
 
 async function setup(t) {
   const temp = await mkdtemp(join(tmpdir(), "deploylens-nginx-"));
@@ -19,6 +20,76 @@ async function setup(t) {
   await copy("lab.conf", "conf.d/lab.conf");
   return { temp, configDir, copy };
 }
+
+function productionDump({ unrelated = false, omitTls = false } = {}) {
+  const files = [
+    ["/opt/nginx/main.conf", "http { include vhosts/*.site; }"],
+    ["/opt/nginx/vhosts/store.site", `server {
+  server_name store.example.test www.store.example.test;
+  listen 443 ssl;
+  listen [::]:443 ssl ipv6only=on;
+  include /opt/certs/tls.conf;
+  location / { proxy_pass http://127.0.0.1:3000; }
+}
+server {
+  listen 80;
+  listen [::]:80;
+  server_name store.example.test www.store.example.test;
+  if ($host = store.example.test) { return 301 https://$host$request_uri; }
+  return 404;
+}`],
+  ];
+  if (!omitTls) files.push(["/opt/certs/tls.conf", "ssl_protocols TLSv1.2 TLSv1.3; # PRIVATE_TLS_NOTE"]);
+  if (unrelated) files.push(["/opt/nginx/vhosts/other.site", "server { listen 443 ssl; server_name other.example.test; location / { proxy_pass http://$backend; } }"]);
+  return files.map(([file, content]) => `# configuration file ${file}:\n${content}\n\n`).join("");
+}
+
+function dumpRunner(stdout) {
+  return async (command, args) => {
+    assert.equal(command, "/usr/sbin/nginx");
+    assert.deepEqual(args, ["-T", "-e", "stderr"]);
+    return { ok: true, stdout, stderr: "PRIVATE_NGINX_DIAGNOSTIC" };
+  };
+}
+
+test("default discovery finds an HTTPS proxy through a custom site file and external TLS include", async () => {
+  const result = await collectNginxRoutes({ run: dumpRunner(productionDump()) });
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.facts.map(({ domain }) => domain), ["store.example.test", "www.store.example.test"]);
+  assert.deepEqual(result.facts[0].source, { kind: "on-disk-config", file: "/opt/nginx/vhosts/store.site", line: 6 });
+  const report = runScan({ expectedPort: 3000 }, () => [result, {
+    collector: "tcp", status: "ok", facts: [{ target: result.facts[0].upstream, outcome: "reachable" }],
+  }]);
+  assert.ok(report.findings.some(({ id, status }) => id === "DEP001" && status === "pass"));
+  assert.ok(report.findings.some(({ id, status }) => id === "DEP003" && status === "pass"));
+  assert.ok(!report.findings.some(({ id }) => id === "COV001"));
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_/u);
+});
+
+test("domain coverage excludes an unrelated unsupported site but retains an unresolved include", async () => {
+  const run = dumpRunner(productionDump({ unrelated: true }));
+  const broad = await collectNginxRoutes({ run });
+  assert.equal(broad.status, "partial");
+  assert.match(broad.reason, /other\.site:1.*proxy_pass/u);
+
+  const domain = "store.example.test";
+  const focused = await collectNginxRoutes({ run, domain });
+  assert.equal(focused.status, "ok");
+  assert.deepEqual(focused.facts.map((route) => route.domain), [domain]);
+
+  const incomplete = await collectNginxRoutes({ domain, run: dumpRunner(productionDump({ omitTls: true })) });
+  assert.equal(incomplete.status, "skipped");
+  assert.match(incomplete.reason, /missing from the Nginx dump.*store\.site:5/u);
+});
+
+test("a named upstream resolves when it has exactly one literal loopback member", async () => {
+  const run = dumpRunner(productionDump()
+    .replace("http { include", "http { upstream app_pool { server 127.0.0.1:3000; } include")
+    .replace("http://127.0.0.1:3000", "http://app_pool"));
+  const result = await collectNginxRoutes({ run });
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.facts[0].upstream, { address: "127.0.0.1", port: 3000 });
+});
 
 test("collects two exact sites through stock includes and preserves source locations", async (t) => {
   const { configDir, copy } = await setup(t);
@@ -82,11 +153,11 @@ test("a missing include inside a location leaves other sites available", async (
   assert.deepEqual(result.facts.map((route) => route.domain), ["api.example.test"]);
 });
 
-test("a duplicate exact name is skipped even when its other server is static", async (t) => {
+test("a duplicate exact name on overlapping listeners is skipped even if one server is static", async (t) => {
   const { configDir } = await setup(t);
   await writeFile(join(configDir, "conf.d/duplicate.conf"), `
     server {
-      listen 127.0.0.1:8081;
+      listen 127.0.0.1:8080;
       server_name api.example.test;
       location / { return 200; }
     }

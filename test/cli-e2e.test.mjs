@@ -100,7 +100,7 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
         uwsgi_temp_path uwsgi;
         scgi_temp_path scgi;
         proxy_connect_timeout 500ms;
-        ${namedUpstream ? `upstream lab_pool { server 127.0.0.1:${port}; }` : ""}
+        ${namedUpstream ? `upstream lab_pool { server 127.0.0.1:${port}; server 127.0.0.1:${secondPort} backup; }` : ""}
         ${server(labSite, namedUpstream ? "lab_pool" : `127.0.0.1:${port}`)}
         ${second ? server(otherSite, `127.0.0.1:${secondPort}`) : ""}
       }
@@ -277,7 +277,7 @@ test("built CLI deployment checks", { timeout: 45000 }, async (t) => {
   );
 
   await t.test(
-    "unsupported route: a named upstream is skipped while the expected port remains reachable",
+    "unsupported route: an upstream pool with multiple members leaves the expected port reachable",
     async () => {
       await writeConfig("unsupported", appPort, { namedUpstream: true });
       await applyConfig("unsupported", 200);
