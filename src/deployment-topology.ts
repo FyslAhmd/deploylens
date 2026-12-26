@@ -30,9 +30,16 @@ export function buildDeploymentTopology(
 
   const listenersByPort = groupBy(observations.listeners, ({ endpoint }) => endpoint.port);
   const listenersByBind = groupBy(observations.listeners, ({ endpoint }) => endpointKey(endpoint));
-  const processesByPid = groupBy(
-    observations.pm2.filter((app) => app.state === "observed"), ({ pid }) => pid,
-  );
+  const processesByBind = groupBy(observations.pm2.flatMap((app) => {
+    if (app.state !== "observed") return [];
+    const process = { name: app.name, pid: app.pid };
+    return [
+      ...app.listeners.map((endpoint) => ({ endpoint, owner: app.pid, process })),
+      ...(app.listenerLineage ?? []).map(({ endpoint, listenerPid, processChain }) => ({
+        endpoint, owner: listenerPid, process: { ...process, listenerPid, processChain },
+      })),
+    ];
+  }), ({ endpoint, owner }) => `${endpointKey(endpoint)}\0${owner}`);
   const tcpByEndpoint = new Map(observations.tcp.map((probe) => [endpointKey(probe.target), probe]));
   const httpByEndpoint = groupBy(observations.http, ({ target }) => endpointKey(target));
 
@@ -53,18 +60,13 @@ export function buildDeploymentTopology(
   );
   return { sites, endpoints, ...(expectedPort ? { expectedPort } : {}) };
 
-  function verifiedOwner(bind: TcpListener): { name: string; pid: number } | undefined {
+  function verifiedOwner(bind: TcpListener): EndpointEvidence["listeners"][number]["process"] {
     if (bind.pid === undefined) return undefined;
     const key = endpointKey(bind.endpoint);
     const observedOwners = listenersByBind.get(key) ?? [];
     if (observedOwners.some((owner) => owner.pid !== bind.pid)) return undefined;
-    const processes = processesByPid.get(bind.pid);
-    const app = processes?.[0];
-    // PM2 also has to have verified this exact bind against the same PID.
-    if (processes?.length !== 1 || !app?.listeners.some((endpoint) => endpointKey(endpoint) === key)) {
-      return undefined;
-    }
-    return { name: app.name, pid: app.pid };
+    const processes = processesByBind.get(`${key}\0${bind.pid}`);
+    return processes?.length === 1 ? processes[0].process : undefined;
   }
 }
 

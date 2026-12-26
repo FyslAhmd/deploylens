@@ -29,8 +29,14 @@ export interface TcpListener {
   pid?: number;
 }
 
+export interface Pm2ListenerLineage {
+  endpoint: TcpEndpoint;
+  listenerPid: number;
+  processChain: readonly number[];
+}
+
 export type Pm2ProcessObservation =
-  | { name: string; state: "observed"; pid: number; listeners: readonly TcpEndpoint[] }
+  | { name: string; state: "observed"; pid: number; listeners: readonly TcpEndpoint[]; listenerLineage?: readonly Pm2ListenerLineage[] }
   | { name: string; state: "unverified"; reason: string };
 
 export type TcpProbeOutcome =
@@ -101,7 +107,7 @@ export interface EndpointEvidence {
   listeners: readonly {
     bind: TcpListener;
     match: ListenerMatch;
-    process?: { name: string; pid: number };
+    process?: { name: string; pid: number; listenerPid?: number; processChain?: readonly number[] };
   }[];
   tcp?: TcpProbeResult;
   http: readonly HttpProbeResult[];

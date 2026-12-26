@@ -22,7 +22,11 @@ export function getScanObservations(input: ScanInput, collectors: readonly Colle
   const scopedPm2 = pm2.flatMap((app) => {
     if (app.state !== "observed") return [];
     const appListeners = app.listeners.filter((endpoint) => scopedBinds.has(`${endpointKey(endpoint)}\0${app.pid}`));
-    return appListeners.length ? [{ ...app, listeners: appListeners }] : [];
+    const listenerLineage = app.listenerLineage?.filter(({ endpoint, listenerPid }) =>
+      scopedBinds.has(`${endpointKey(endpoint)}\0${listenerPid}`));
+    if (!appListeners.length && !listenerLineage?.length) return [];
+    const { listenerLineage: _original, ...observed } = app;
+    return [{ ...observed, listeners: appListeners, ...(listenerLineage?.length && { listenerLineage }) }];
   });
   const targetKeys = new Set(targets.map(endpointKey));
   const inScope = ({ target }: { target: TcpEndpoint }) => targetKeys.has(endpointKey(target));

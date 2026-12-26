@@ -107,18 +107,16 @@ export function formatCompactReport(report: ScanReport, color = false): string {
     ({ state }) => state === "observed",
   );
   if (expectedPort !== undefined) {
-    const owners = new Set(
-      report.topology.endpoints
-        .filter(({ target }) => target.port === expectedPort)
-        .flatMap(({ listeners }) =>
-          listeners.flatMap(({ process }) => (process ? [process.name] : [])),
-        ),
-    );
+    const links = report.topology.endpoints
+      .filter(({ target }) => target.port === expectedPort)
+      .flatMap(({ listeners }) => listeners.flatMap(({ process }) => process ? [process] : []));
+    const owners = new Set(links.map(({ name }) => name));
     if (owners.size) {
+      const viaChild = links.every(({ listenerPid }) => listenerPid !== undefined);
       row(
         "pass",
         "PM2",
-        `${[...owners].join(", ")} linked to port ${expectedPort}.`,
+        `${[...owners].join(", ")} linked to port ${expectedPort}${viaChild ? " through a child process" : ""}.`,
       );
     } else {
       const observed =

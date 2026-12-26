@@ -81,7 +81,7 @@ JSON uses `schemaVersion: 1` and `probeSource: "local-loopback"`. Use `coverage`
 
 - Supported Nginx routes use an exact hostname and a simple root `location /` with a direct HTTP loopback target or a named upstream with one literal loopback member. An HTTP redirect and an HTTPS proxy for the same hostname can coexist on different listeners. Upstream pools with multiple members, variable targets, rewrites, and regex locations can leave coverage incomplete. A domain scan can verify a supported site even if a separate site uses unsupported routing. An unresolved include can still leave coverage incomplete. Nginx observations describe the files on disk. A running worker may still be using a previous configuration.
 - TCP and opt-in HTTP probes use loopback, share a five-second budget, and run up to four at a time. A scan probes at most 32 distinct loopback endpoints, with the expected port first when supplied. Public URLs, DNS, TLS, firewall reachability, and container networking are outside the first release scope.
-- Process associations use the current user's supported PM2 PID layout and a matching listener PID. A limited socket inventory can leave ownership unverified. Other process managers are outside the first release scope.
+- Process associations use the current user's PM2 PID files and the actual socket owner. For apps launched through npm or a shell, DeployLens can verify a stable Linux process chain between the PM2 launcher and the listener. Verbose and JSON reports include the listener PID and chain. A limited socket inventory or a changing process chain can leave ownership unverified. Other process managers are outside the first release scope.
 
 ## Develop locally
 

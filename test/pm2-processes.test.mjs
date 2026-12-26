@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { collectPm2Processes } from "../dist/pm2-processes.js";
+import { formatCompactReport } from "../dist/compact-report.js";
+import { runScan } from "../dist/scan.js";
+import { formatTerminalReport } from "../dist/terminal-report.js";
+import { readProcTask } from "../dist/pm2-lineage.js";
 
 const uid = process.geteuid();
 const ps = readFileSync(new URL("./fixtures/pm2-ps.txt", import.meta.url), "utf8").replaceAll("TEST_UID", String(uid));
@@ -40,8 +44,72 @@ function fakeRun({ before = ps, after = before, socketOutput = ss } = {}) {
 }
 
 function collect(home, options = {}) {
-  return collectPm2Processes({ pm2Home: home, uid, platform: "linux", run: fakeRun(), ...options });
+  return collectPm2Processes({ pm2Home: home, uid, platform: "linux", run: fakeRun(), readTask: async () => undefined, ...options });
 }
+
+function descendantOptions({ changeTask, changeSocket } = {}) {
+  const tasks = new Map([[2999, 1], [12345, 2999], [12346, 12345], [12347, 12346]]);
+  let refreshed = false;
+  return {
+    async readTask(pid) {
+      if (!tasks.has(pid)) return undefined;
+      const task = { parent: tasks.get(pid), uid, started: String(pid * 100), state: "S" };
+      return refreshed && changeTask ? changeTask(pid, task) : task;
+    },
+    async collectListeners(refresh = false) {
+      refreshed = refresh;
+      return { collector: "listeners", status: "ok", facts: [{
+        endpoint: appEndpoint, pid: refresh && changeSocket ? 12348 : 12347,
+      }] };
+    },
+  };
+}
+
+test("a stable npm and shell process chain links the listener to the PM2 app in a domain scan", async (t) => {
+  const options = descendantOptions();
+  const result = await collect(await pm2Home(t), options);
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.facts[0], {
+    name: "deploylens-api", state: "observed", pid: 12345, listeners: [],
+    listenerLineage: [{ endpoint: appEndpoint, listenerPid: 12347, processChain: [12345, 12346, 12347] }],
+  });
+
+  const domain = "site.example.test";
+  const report = runScan({ domain, expectedPort: 5000 }, () => [
+    { collector: "nginx", status: "ok", facts: [{ domain, location: "/", upstream: appEndpoint,
+      source: { kind: "on-disk-config", file: "site.conf", line: 4 } }] },
+    { collector: "listeners", status: "ok", facts: [{ endpoint: appEndpoint, pid: 12347 }] },
+    result,
+  ]);
+  assert.deepEqual(report.topology.endpoints[0].listeners[0].process, {
+    name: "deploylens-api", pid: 12345, listenerPid: 12347, processChain: [12345, 12346, 12347],
+  });
+  assert.match(formatCompactReport(report), /deploylens-api linked to port 5000 through a child process/u);
+  assert.match(formatTerminalReport(report), /listener PID 12347 \(process chain 12345 → 12346 → 12347\)/u);
+});
+
+test("a reused PID, reparented process, or changed socket cannot verify a descendant listener", async (t) => {
+  const home = await pm2Home(t);
+  for (const options of [
+    { changeTask: (pid, task) => pid === 12347 ? { ...task, started: "1" } : task },
+    { changeTask: (pid, task) => pid === 12346 ? { ...task, parent: 1 } : task },
+    { changeTask: (pid, task) => pid === 12346 ? { ...task, uid: uid + 1 } : task },
+    { changeSocket: true },
+  ]) {
+    const result = await collect(home, descendantOptions(options));
+    assert.equal(result.status, "partial");
+    assert.match(result.reason, /descendant process chain or listener changed/u);
+    assert.deepEqual(result.facts[0].listeners, []);
+    assert.equal(result.facts[0].listenerLineage, undefined);
+  }
+});
+
+test("the Linux process reader identifies the running test process", { skip: process.platform !== "linux" }, async () => {
+  const task = await readProcTask(process.pid);
+  assert.equal(task?.parent, process.ppid);
+  assert.equal(task?.uid, uid);
+  assert.match(task?.started ?? "", /^\d+$/u);
+});
 
 test("a live same-user PM2 child matches port 5000 by its exact socket PID", async (t) => {
   const home = await pm2Home(t);

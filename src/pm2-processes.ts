@@ -1,8 +1,10 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { runCommand, type CommandRunner } from "./command-runner.js";
+import { endpointKey } from "./endpoint-identity.js";
+import { findLineage, readProcTask, sameLineage, taskSnapshot, type ReadTask } from "./pm2-lineage.js";
 import { isOwnedDirectory, listAppPidFiles, readPidFile, samePidFile } from "./pm2-pid-files.js";
-import type { CollectorResult, Pm2ProcessObservation, TcpEndpoint, TcpListener } from "./scan-model.js";
+import type { CollectorResult, Pm2ListenerLineage, Pm2ProcessObservation, TcpEndpoint, TcpListener } from "./scan-model.js";
 import { collectTcpListeners } from "./tcp-listeners.js";
 
 type Pm2Result = Extract<CollectorResult, { collector: "pm2" }>;
@@ -13,7 +15,8 @@ interface Pm2Options {
   uid?: number;
   platform?: NodeJS.Platform;
   run?: CommandRunner;
-  collectListeners?: () => Promise<ListenerResult>;
+  collectListeners?: (refresh?: boolean) => Promise<ListenerResult>;
+  readTask?: ReadTask;
 }
 
 interface Task {
@@ -30,6 +33,7 @@ export async function collectPm2Processes({
   platform = process.platform,
   run = runCommand,
   collectListeners = () => collectTcpListeners({ platform, run }),
+  readTask = readProcTask,
 }: Pm2Options = {}): Promise<Pm2Result> {
   if (platform !== "linux" || uid === undefined) {
     return skipped("PM2 PID verification requires Linux.");
@@ -76,7 +80,41 @@ export async function collectPm2Processes({
   }
 
   // Observe sockets between the process snapshots to catch restarts across collection.
-  const sockets = await collectListeners();
+  const initialSockets = await collectListeners();
+  const initial = listenerOwnership(initialSockets.status === "ok" ? initialSockets.facts : []);
+  const appPids = new Set([...pidCounts].filter(([pid, count]) => {
+    const task = before.get(pid);
+    return count === 1 && isLiveOwnedTask(task, uid) && task.ppid === daemon.pid;
+  }).map(([pid]) => pid));
+  const chains = [];
+  if (appPids.size) {
+    const snapshot = taskSnapshot(readTask);
+    for (const listenerPid of initial.byOwner.keys()) {
+      if (pidCounts.has(listenerPid) || listenerPid === daemon.pid) continue;
+      const chain = await findLineage(listenerPid, appPids, daemon.pid, uid, snapshot);
+      if (chain) chains.push(chain);
+    }
+  }
+  // A descendant can change before its ancestry is discovered. Observe its bind again
+  // between two reads of the complete chain, including the daemon and app launcher.
+  const sockets = chains.length ? await collectListeners(true) : initialSockets;
+  const { byOwner, ambiguousOwners } = listenerOwnership(sockets.status === "ok" ? sockets.facts : []);
+  const lineage = new Map<number, Pm2ListenerLineage[]>();
+  const limitations = new Set<string>();
+  const refreshed = taskSnapshot(readTask);
+  for (const chain of chains) {
+    const appPid = chain[1].pid;
+    const listenerPid = chain[chain.length - 1].pid;
+    const endpoints = stableListeners(listenerPid, initial.byOwner, byOwner);
+    const unchanged = await sameLineage(chain, refreshed);
+    if (!unchanged || endpoints.length !== initial.byOwner.get(listenerPid)?.length) {
+      limitations.add("A PM2 descendant process chain or listener changed during collection.");
+    }
+    if (!unchanged || !endpoints.length) continue;
+    const links = lineage.get(appPid) ?? [];
+    links.push(...endpoints.map((endpoint) => ({ endpoint, listenerPid, processChain: chain.slice(1).map(({ pid }) => pid) })));
+    lineage.set(appPid, links);
+  }
   const after = await processSnapshot(pids, run);
   const daemonAfter = after?.get(daemon.pid);
   if (!isLiveOwnedTask(daemonAfter, uid) || !sameTask(daemonBefore, daemonAfter)
@@ -84,9 +122,7 @@ export async function collectPm2Processes({
     return skipped("The PM2 daemon identity could not be reverified after listener collection.");
   }
 
-  const { byOwner, ambiguousOwners } = listenerOwnership(sockets.status === "ok" ? sockets.facts : []);
   const facts: Pm2ProcessObservation[] = [];
-  const limitations = new Set<string>();
   if (entries.incomplete) limitations.add("Some PM2 PID directory entries were unsupported or skipped.");
   if (sockets.status !== "ok") limitations.add("TCP listener ownership could not be verified for this scan.");
 
@@ -112,13 +148,27 @@ export async function collectPm2Processes({
       continue;
     }
 
-    if (ambiguousOwners.has(evidence.pid)) limitations.add("Some PM2 app sockets have ambiguous ownership.");
-    facts.push({ name, state: "observed", pid: evidence.pid, listeners: byOwner.get(evidence.pid) ?? [] });
+    if (ambiguousOwners.has(evidence.pid) || initial.ambiguousOwners.has(evidence.pid)) {
+      limitations.add("Some PM2 app sockets have ambiguous ownership.");
+    }
+    const direct = stableListeners(evidence.pid, initial.byOwner, byOwner);
+    const descendants = lineage.get(evidence.pid);
+    facts.push({ name, state: "observed", pid: evidence.pid,
+      listeners: direct,
+      ...(descendants && { listenerLineage: descendants }),
+    });
   }
 
   return limitations.size === 0
     ? { collector: "pm2", status: "ok", facts }
     : { collector: "pm2", status: "partial", reason: [...limitations].join(" "), facts };
+}
+
+function stableListeners(
+  pid: number, before: ReadonlyMap<number, TcpEndpoint[]>, after: ReadonlyMap<number, TcpEndpoint[]>,
+): TcpEndpoint[] {
+  const keys = new Set((before.get(pid) ?? []).map(endpointKey));
+  return (after.get(pid) ?? []).filter((endpoint) => keys.has(endpointKey(endpoint)));
 }
 
 function skipped(reason: string): Pm2Result {

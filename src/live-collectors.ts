@@ -12,7 +12,7 @@ type ProbeResult = Extract<CollectorResult, { collector: "tcp" | "http" }>;
 interface LiveCollectors {
   nginx: (configDir?: string, domain?: string) => Promise<NginxResult>;
   listeners: () => Promise<ListenerResult>;
-  pm2: (readListeners: () => Promise<ListenerResult>) => Promise<Pm2Result>;
+  pm2: (readListeners: (refresh?: boolean) => Promise<ListenerResult>) => Promise<Pm2Result>;
   probes: (input: ScanInput, routes: readonly NginxRoute[]) => Promise<readonly ProbeResult[]>;
 }
 
@@ -32,15 +32,20 @@ export async function collectLiveFacts(
   });
 
   let listenerSnapshot: Promise<ListenerResult> | undefined;
-  const readListeners = () => listenerSnapshot ??= withFallback(collectors.listeners, {
-    collector: "listeners", status: "skipped", reason: "TCP listener collection failed.", facts: [],
-  });
+  function readListeners(refresh = false) {
+    if (refresh || !listenerSnapshot) {
+      listenerSnapshot = withFallback(collectors.listeners, {
+        collector: "listeners", status: "skipped", reason: "TCP listener collection failed.", facts: [],
+      });
+    }
+    return listenerSnapshot;
+  }
 
   const pm2 = withFallback(() => collectors.pm2(readListeners), {
     collector: "pm2", status: "skipped", reason: "PM2 process collection failed.", facts: [],
   });
   // PM2 requests its socket snapshot between process reads. If it skips early, read it anyway.
-  const listeners = pm2.then(readListeners);
+  const listeners = pm2.then(() => readListeners());
 
   const probeFallback: ProbeResult[] = [
     { collector: "tcp", status: "skipped", reason: "TCP probe collection failed.", facts: [] },

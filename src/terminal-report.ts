@@ -57,6 +57,9 @@ export function formatTerminalReport(report: ScanReport): string {
       if (app.state === "observed") {
         const endpoints = app.listeners.map(formatEndpoint).join(", ");
         lines.push(`  ${app.name} — observed PID ${app.pid}${endpoints ? ` → ${endpoints}` : ""}`);
+        for (const { endpoint, listenerPid, processChain } of app.listenerLineage ?? []) {
+          lines.push(`    ${formatEndpoint(endpoint)} — listener PID ${listenerPid} (process chain ${processChain.join(" → ")})`);
+        }
       } else {
         lines.push(`  ${app.name} — unverified. ${app.reason}`);
       }
