@@ -1,59 +1,60 @@
 # DeployLens
 
-DeployLens is a read-only CLI for troubleshooting deployments on Ubuntu. Run it on the server to see which Nginx routes point to reachable local ports, what TCP listeners are present, and which listener owners it can verify through PM2. The report shows the evidence behind each finding and suggests what to check next.
+DeployLens checks local ports, Nginx routes, and PM2 apps on your Ubuntu server. It shows what passed, what it couldn’t verify, and what to check next.
 
-## Requirements
+## Install and run
 
-- **Ubuntu and Node.js.** The first release targets Ubuntu 22.04 LTS or newer with Node.js 22 or 24. The live lab was verified on Ubuntu 26.04.1 LTS with Node.js 22.24.0, npm 12.2.3, and Nginx 1.28.3. The local test suite also ran on macOS with Node.js 24.20.0.
-- **Listener inventory.** Ubuntu's `ss` command comes from `iproute2`. Restricted visibility can hide listener PIDs.
-- **Nginx and PM2.** These are optional collectors. The verified lab uses a simple Nginx reverse proxy and a same-user PM2 7.1.4 app in fork mode. Run as the Unix user that owns the PM2 app to see its process association when the listener PID is visible. PM2 verification uses `ps` from `procps`.
-
-## Quick start
-
-After `0.1.0` is published, SSH into the Ubuntu server that runs your app and install DeployLens in a directory owned by your normal user. The `PATH` line makes the local executable available in your current shell.
+Open your existing project directory on the Ubuntu server you want to check. Install DeployLens with npm, then launch it with `npx`.
 
 ```bash
-mkdir -p ~/deploylens-check
-cd ~/deploylens-check
-npm install deploylens@0.1.0
-export PATH="$PWD/node_modules/.bin:$PATH"
-deploylens --version
+npm i deploylens
+npx deploylens scan
 ```
 
-Start with a scan of supported local routes and services. If your app is supposed to listen on port `5000`, the second command runs the same scan and also checks that expected port on IPv4 and IPv6 loopback. DeployLens compares the expected port with the configured upstream when it can select a single route with complete route coverage.
+The scan checks the server where you run it. Use the port form to check the port your app should be listening on. Replace `3000` with your app’s expected port.
 
 ```bash
-deploylens scan
-deploylens scan port 5000
+npx deploylens scan port 3000
 ```
 
-Replace the example hostname and path with your deployment's values. `--domain` focuses the report on an exact Nginx hostname. `--health-path` opts into a direct HTTP request to a reachable loopback endpoint. `--json` writes a single JSON report to stdout for use in scripts.
+If the server hosts several sites, add `--domain` with your app’s Nginx hostname. Add `--health-path` if your app has an endpoint you want to check over local HTTP.
 
 ```bash
-deploylens scan port 5000 --domain api.example.test --health-path /health
-deploylens scan port 5000 --domain api.example.test --health-path /health --json > report.json
+npx deploylens scan port 3000 --domain app.example.test
+npx deploylens scan port 3000 --domain app.example.test --health-path /health
 ```
-
-DeployLens automatically asks the system Nginx binary for its validated on-disk configuration with `nginx -T`. It uses the dumped files to follow includes, including files outside `/etc/nginx`. If the dump is unavailable, DeployLens falls back to reading `/etc/nginx`. To select a different directory for the file reader, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
 
 ## Read the report
 
-The default report puts the expected port first and shows a short line for each relevant check. Without a port or domain, it starts with a server overview. This example shows a reachable local port and incomplete Nginx coverage.
+This example shows a local listener on port `3000`, a reachable Nginx upstream, and a verified link to the PM2 app through its child process.
 
 ```text
-DeployLens · Port 3000
+DeployLens · Port 3000 · app.example.test
 
 ✓ TCP        Port 3000 is reachable on IPv4 and IPv6 loopback
-? Nginx      Couldn’t verify which route forwards to port 3000.
-? PM2        Observed example-api. Ownership of port 3000 is unverified.
+✓ Nginx      app.example.test — configured upstream is reachable (port 3000)
+✓ PM2        example-api linked to port 3000 through a child process.
 
-Next check  Check the Nginx proxy rule for your app’s hostname.
-
-Scan checks  1 passed · 0 failed · 3 skipped · partial coverage
+Scan checks  3 passed · 0 failed · complete coverage
 Details  --verbose   JSON  --json
 ```
 
-Related skips can share one line. The footer counts individual scan checks. Use `--verbose` for diagnostic IDs, paths, process IDs, and probe evidence. Use `--json` for scripts. Set `NO_COLOR=1` to turn off terminal colors.
+Add `--verbose` to see diagnostic IDs, configuration paths, PIDs, and probe evidence. Add `--json` to save a structured report. Set `NO_COLOR=1` to turn off terminal colors.
+
+```bash
+npx deploylens scan port 3000 --verbose
+npx deploylens scan port 3000 --json > report.json
+```
+
+Related skips can share one line. The footer counts individual diagnostic checks.
+
+## Requirements
+
+- **Ubuntu and Node.js.** DeployLens targets Ubuntu 22.04 LTS or newer with Node.js 22 or 24. The live VPS was verified on Ubuntu 26.04.1 LTS with Node.js 22.24.0, npm 12.2.3, Nginx 1.28.3, and PM2 7.1.4.
+- **TCP listeners.** DeployLens uses Ubuntu’s `ss` command from `iproute2`. Process visibility varies with permissions.
+- **Nginx and PM2.** These checks use the services available on your server. Run the scan as the Unix user that owns the PM2 app when you want to verify process ownership. PM2 verification uses `ps` from `procps` and Linux process information.
+
+## Troubleshooting
 
 ### Skipped checks
 
@@ -66,6 +67,8 @@ Related skips can share one line. The footer counts individual scan checks. Use 
 | `COV005` HTTP health probes | Check whether the app is reachable over TCP first. When time is exhausted, focus the scan on your app's domain or port. HTTP probes run only when you supply `--health-path`. |
 
 If several routes are candidates for the expected port, supply `--domain` to narrow the scan. When Nginx's configuration matches the expected port and the connection is refused, check the application listener. A confirmed port mismatch and refusal for the same route appear together in the terminal report.
+
+DeployLens automatically uses `nginx -T` to read the configuration files Nginx validates. If the dump is unavailable, it reads `/etc/nginx`. For a different configuration directory, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
 
 ### Exit codes and JSON
 
