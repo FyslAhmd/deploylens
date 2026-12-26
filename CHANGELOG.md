@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Simplify installation and usage examples in the README.
 - Link TCP listeners to PM2-managed apps through a verified process chain, including apps launched through npm and a shell.
 - Discover Nginx routes automatically from `nginx -T`, including external includes and separate HTTP and HTTPS server blocks for the same hostname.
 - Resolve named upstreams with one literal loopback member and report Nginx coverage for the requested hostname.

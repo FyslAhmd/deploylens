@@ -1,6 +1,6 @@
 {
   "name": "deploylens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only Ubuntu deployment diagnostics for Nginx routes, TCP ports, PM2 processes, and local HTTP health checks.",
   "keywords": [
     "cli",
