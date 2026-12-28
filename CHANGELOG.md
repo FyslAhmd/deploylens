@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Recover Nginx proxy routes in the file reader when Certbot’s readable TLS options are the only external include blocking routing analysis.
 
