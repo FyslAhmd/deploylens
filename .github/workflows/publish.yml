@@ -92,5 +92,8 @@ jobs:
       - name: Publish with provenance
         working-directory: ${{ runner.temp }}/deploylens-release
         run: |
+          node --version
+          npm --version
           sha256sum -c SHA256SUMS
-          npm publish ./deploylens.tgz --access public --tag latest --provenance
+          npm publish ./deploylens.tgz --access public --tag latest --provenance \
+            --registry=https://registry.npmjs.org/ --loglevel=verbose
