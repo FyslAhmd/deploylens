@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { collectNginxRoutes } from "../dist/nginx-routes.js";
+import { loadNginxConfig } from "../dist/nginx-config.js";
 import { runScan } from "../dist/scan.js";
 
 async function setup(t) {
@@ -204,6 +205,45 @@ test("an external include and an escaping symlink are both skipped", async (t) =
   assert.match(result.reason, /include outside/iu);
   assert.match(result.reason, /symlink outside/iu);
   assert.deepEqual(result.facts.map((route) => route.domain), ["api.example.test"]);
+});
+
+test("the file reader accounts for an external Certbot include only after checking its directives", async (t) => {
+  const { temp, configDir } = await setup(t);
+  const options = join(await realpath(temp), "options-ssl-nginx.conf");
+  await writeFile(join(configDir, "conf.d/lab.conf"), `
+server {
+  listen 443 ssl;
+  server_name app.example.test;
+  include ${options};
+  location / { proxy_pass http://127.0.0.1:3000; }
+}
+`);
+
+  await writeFile(options, `
+# Certbot TLS configuration
+ssl_session_cache shared:certbot:10m;
+ssl_session_timeout 1440m;
+ssl_session_tickets off;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers off;
+ssl_ciphers "TLS-example";
+`);
+  const verified = await loadNginxConfig(configDir, undefined, options);
+  assert.equal(verified.limitations.size, 0);
+  const server = verified.directives.find(({ name }) => name === "http").children.find(({ name }) => name === "server");
+  assert.deepEqual(server.children.map(({ name }) => name), ["listen", "server_name", "location"]);
+
+  for (const directive of ["return 301 /elsewhere;", "include /tmp/routing.conf;", "ssl_protocols { return 403; }"]) {
+    await writeFile(options, `ssl_session_tickets off;\n${directive}\n`);
+    const rejected = await loadNginxConfig(configDir, undefined, options);
+    assert.match([...rejected.limitations].join(" "), /outside the supported TLS settings.*lab\.conf:5/u);
+    const block = rejected.directives.find(({ name }) => name === "http").children.find(({ name }) => name === "server");
+    assert.ok(block.children.some(({ name }) => name === "include"));
+  }
+
+  await rm(options);
+  const missing = await loadNginxConfig(configDir, undefined, options);
+  assert.match([...missing.limitations].join(" "), /included config is missing.*lab\.conf:5/u);
 });
 
 test("cycles and oversized files are bounded without exposing raw config", async (t) => {

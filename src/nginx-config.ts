@@ -13,6 +13,11 @@ const maxIncludeDepth = 12;
 const maxFileBytes = 256 * 1024;
 const maxConfigBytes = 2 * 1024 * 1024;
 const maxDirectoryEntries = 2048;
+const certbotNginxOptions = "/etc/letsencrypt/options-ssl-nginx.conf";
+const tlsOnlyDirectives = new Set([
+  "ssl_session_cache", "ssl_session_timeout", "ssl_session_tickets",
+  "ssl_protocols", "ssl_prefer_server_ciphers", "ssl_ciphers",
+]);
 
 class ConfigLimit extends Error {}
 
@@ -53,7 +58,9 @@ function parseDump(stdout: string): ConfigDump | undefined {
   return { main: resolve(matches[0][1]), files };
 }
 
-export async function loadNginxConfig(configDir: string, dump?: ConfigDump): Promise<Config> {
+export async function loadNginxConfig(
+  configDir: string, dump?: ConfigDump, certbotOptionsPath = certbotNginxOptions,
+): Promise<Config> {
   const limitations = new Set<string>();
   const root = resolve(configDir);
   let realRoot: string;
@@ -71,11 +78,16 @@ export async function loadNginxConfig(configDir: string, dump?: ConfigDump): Pro
     return { directives: [], limitations };
   }
 
-  async function loadFile(path: string, scope: Scope, ancestors: readonly string[]): Promise<NginxDirective[]> {
+  async function loadFile(
+    path: string, scope: Scope, ancestors: readonly string[], tlsOnly = false,
+  ): Promise<NginxDirective[]> {
     if (++fileCount > maxFiles || ancestors.length > maxIncludeDepth) {
       throw new ConfigLimit("Nginx configuration file or include depth limit reached.");
     }
-    const canonicalPath = dump ? path : await resolveInsideRoot(path);
+    const canonicalPath = dump ? path : tlsOnly ? await realpath(path) : await resolveInsideRoot(path);
+    if (tlsOnly && canonicalPath !== path) {
+      throw new ConfigLimit("The Certbot TLS options file resolves through a symlink and was skipped.");
+    }
     if (ancestors.includes(canonicalPath)) {
       throw new ConfigLimit("An Nginx include cycle was detected.");
     }
@@ -92,6 +104,12 @@ export async function loadNginxConfig(configDir: string, dump?: ConfigDump): Pro
     remainingBytes -= bytes;
     const sourcePath = path.replace(/[\u0000-\u001f\u007f-\u009f]/gu, "?");
     const nodes = parseNginxSyntax(content, sourcePath);
+    if (tlsOnly) {
+      if (nodes.some(({ name, args, children }) => children || !args.length || !tlsOnlyDirectives.has(name))) {
+        throw new ConfigLimit("The Certbot options file contains directives outside the supported TLS settings.");
+      }
+      return [];
+    }
     return expandIncludes(nodes, scope, [...ancestors, canonicalPath]);
   }
 
@@ -118,10 +136,13 @@ export async function loadNginxConfig(configDir: string, dump?: ConfigDump): Pro
         if (node.children || node.args.length !== 1) {
           throw new ConfigLimit("An unsupported Nginx include was skipped.");
         }
-        const paths = await includePaths(node.args[0]);
+        // Permit only the explicit Certbot options path. Check its contents before
+        // removing the include from the routing tree, and never follow its includes.
+        const tlsOnly = !dump && (scope === "http" || scope === "server") && node.args[0] === certbotOptionsPath;
+        const paths = tlsOnly ? [certbotOptionsPath] : await includePaths(node.args[0]);
         for (const path of paths) {
           try {
-            for (const included of await loadFile(path, scope, ancestors)) {
+            for (const included of await loadFile(path, scope, ancestors, tlsOnly)) {
               expanded.push(included);
             }
           } catch (error) {

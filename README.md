@@ -68,7 +68,7 @@ Related skips can share one line. The footer counts individual diagnostic checks
 
 If several routes are candidates for the expected port, supply `--domain` to narrow the scan. When Nginx's configuration matches the expected port and the connection is refused, check the application listener. A confirmed port mismatch and refusal for the same route appear together in the terminal report.
 
-DeployLens automatically uses `nginx -T` to read the configuration files Nginx validates. If the dump is unavailable, it reads `/etc/nginx`. For a different configuration directory, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
+DeployLens automatically uses `nginx -T` to read the configuration files Nginx validates. If the dump is unavailable, it reads `/etc/nginx`. The fallback can account for Certbot’s standard TLS options include when the file is readable and contains only supported TLS directives. For a different configuration directory, pass `--nginx-config-dir /absolute/path` with the directory containing `nginx.conf`.
 
 ### Exit codes and JSON
 
